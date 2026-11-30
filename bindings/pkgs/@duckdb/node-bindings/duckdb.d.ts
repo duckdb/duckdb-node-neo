@@ -891,9 +891,9 @@ export function copy_function_finalize_get_global_state(finalize_info: CopyFunct
  * `table_function_bind_get_result_column_count` and the name and type getters
  * instead of adding result columns.
  *
- * The table function is copied as it is at this call, so set its name,
- * parameters, bind, init and main function first. With any of those missing the
- * call does nothing, and registering the copy function then fails.
+ * The table function is copied as it is at this call, so finish setting it up
+ * first. Without a bind, an init and a main function the call does nothing, and
+ * registering the copy function then fails.
  */
 export function copy_function_set_copy_from_function(copy_function: CopyFunction, table_function: TableFunction): void;
 

@@ -1,7 +1,7 @@
 import duckdb from '@duckdb/node-bindings';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join, relative } from 'node:path';
+import { basename, dirname, join, relative, sep } from 'node:path';
 import { expect, suite, test } from 'vitest';
 import { data } from './utils/expectedVectors';
 import { expectResult } from './utils/expectResult';
@@ -296,7 +296,7 @@ suite('copy functions', () => {
           },
           globalInitFunction: (info) => {
             const path = duckdb.copy_function_global_init_get_file_path(info);
-            events.push(`init ${dirname(relative(dir, path))}`);
+            events.push(`init ${dirname(relative(dir, path)).split(sep).join('/')}`);
             duckdb.copy_function_global_init_set_global_state(info, {
               'path': path,
               'values': [] as number[],
@@ -308,7 +308,7 @@ suite('copy functions', () => {
               path: string;
               values: number[];
             };
-            events.push(`finalize ${dirname(relative(dir, state.path))}`);
+            events.push(`finalize ${dirname(relative(dir, state.path)).split(sep).join('/')}`);
             writeFileSync(state.path, state.values.sort((a, b) => a - b).join(','));
           },
         });
