@@ -188,8 +188,19 @@ inline ScalarFunctionHolder *GetScalarFunctionHolderFromExternal(Napi::Env env, 
   return GetDataFromExternal<ScalarFunctionHolder>(env, ScalarFunctionTypeTag, value, "Invalid scalar function argument");
 }
 
+// For everything but destroy. Destroying frees DuckDB's function object and,
+// through its delete callback, the internal extra info, so a setter on a
+// destroyed handle would write into freed memory.
+inline ScalarFunctionHolder *GetLiveScalarFunctionHolderFromExternal(Napi::Env env, Napi::Value value) {
+  auto holder = GetScalarFunctionHolderFromExternal(env, value);
+  if (!holder->scalar_function) {
+    throw Napi::Error::New(env, "Scalar function has been destroyed");
+  }
+  return holder;
+}
+
 inline duckdb_scalar_function GetScalarFunctionFromExternal(Napi::Env env, Napi::Value value) {
-  return GetScalarFunctionHolderFromExternal(env, value)->scalar_function;
+  return GetLiveScalarFunctionHolderFromExternal(env, value)->scalar_function;
 }
 
 // Bind data

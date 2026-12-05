@@ -18,6 +18,21 @@ suite('scalar functions', () => {
     const int_type = duckdb.create_logical_type(duckdb.Type.INTEGER);
     duckdb.scalar_function_set_return_type(scalar_function, int_type);
   });
+  test('destroy', () => {
+    const scalar_function = duckdb.create_scalar_function();
+    duckdb.scalar_function_set_bind(scalar_function, () => {});
+    duckdb.destroy_scalar_function_sync(scalar_function);
+    // Destroying twice is a no-op, not a crash.
+    duckdb.destroy_scalar_function_sync(scalar_function);
+    // Destroying freed the extra info along with the function, so the setters
+    // refuse the handle instead of writing into freed memory.
+    const destroyed = 'Scalar function has been destroyed';
+    expect(() => duckdb.scalar_function_set_extra_info(scalar_function, {})).toThrowError(destroyed);
+    expect(() => duckdb.scalar_function_set_bind(scalar_function, () => {})).toThrowError(destroyed);
+    expect(() => duckdb.scalar_function_set_init(scalar_function, () => {})).toThrowError(destroyed);
+    expect(() => duckdb.scalar_function_set_function(scalar_function, () => {})).toThrowError(destroyed);
+    expect(() => duckdb.scalar_function_set_name(scalar_function, 'my_func')).toThrowError(destroyed);
+  });
   test('register & run (no extra info)', async () => {
     await withConnection(async (connection) => {
       const scalar_function = duckdb.create_scalar_function();

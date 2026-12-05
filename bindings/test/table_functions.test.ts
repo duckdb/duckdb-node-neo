@@ -38,9 +38,19 @@ suite('table functions', () => {
   });
   test('destroy', () => {
     const table_function = duckdb.create_table_function();
+    duckdb.table_function_set_bind(table_function, () => {});
     duckdb.destroy_table_function_sync(table_function);
     // Destroying twice is a no-op, not a crash.
     duckdb.destroy_table_function_sync(table_function);
+    // Destroying freed the extra info along with the function, so the setters
+    // refuse the handle instead of writing into freed memory.
+    const destroyed = 'Table function has been destroyed';
+    expect(() => duckdb.table_function_set_extra_info(table_function, {})).toThrowError(destroyed);
+    expect(() => duckdb.table_function_set_bind(table_function, () => {})).toThrowError(destroyed);
+    expect(() => duckdb.table_function_set_init(table_function, () => {})).toThrowError(destroyed);
+    expect(() => duckdb.table_function_set_local_init(table_function, () => {})).toThrowError(destroyed);
+    expect(() => duckdb.table_function_set_function(table_function, () => {})).toThrowError(destroyed);
+    expect(() => duckdb.table_function_set_name(table_function, 'my_func')).toThrowError(destroyed);
   });
   test('register and run', async () => {
     await withConnection(async (connection) => {
