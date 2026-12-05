@@ -208,6 +208,17 @@ describe('VARIANT', () => {
     });
   });
 
+  test('VARCHAR in a VARIANT keeps a leading U+FEFF', async () => {
+    await withConnection(async (connection) => {
+      const reader = await connection.runAndReadAll(
+        `select (chr(65279) || 'abc')::VARIANT as v`,
+      );
+      assert.deepEqual(reader.getRows(), [
+        [variantValue('\uFEFFabc', VARCHAR)],
+      ]);
+    });
+  });
+
   test('TIMESTAMPTZ_NS decodes through VARIANT', async () => {
     await withConnection(async (connection) => {
       const reader = await connection.runAndReadAll(

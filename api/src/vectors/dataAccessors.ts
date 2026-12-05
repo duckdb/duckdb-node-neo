@@ -74,7 +74,8 @@ export function getStringBytes(dataView: DataView, offset: number): Uint8Array {
   }
 }
 
-export const textDecoder = new TextDecoder();
+/** Keeps a leading U+FEFF as part of the value instead of stripping it. */
+export const textDecoder = new TextDecoder('utf-8', { ignoreBOM: true });
 
 export function getString(dataView: DataView, offset: number): string {
   const stringBytes = getStringBytes(dataView, offset);
