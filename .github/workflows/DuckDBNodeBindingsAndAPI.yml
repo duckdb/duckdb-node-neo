@@ -297,6 +297,14 @@ jobs:
         working-directory: bindings
         run: pnpm test
 
+      - name: API - Build
+        working-directory: api
+        run: pnpm run build
+
+      - name: API - Test
+        working-directory: api
+        run: pnpm test
+
       # - name: Git Status
       #   if: ${{ inputs.publish }}
       #   run: git status
