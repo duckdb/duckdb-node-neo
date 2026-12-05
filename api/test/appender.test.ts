@@ -20,6 +20,8 @@ import {
   DuckDBEnum32Vector,
   DuckDBEnum8Vector,
   DuckDBFloatVector,
+  DuckDBGeometryValue,
+  DuckDBGeometryVector,
   DuckDBHugeIntVector,
   DuckDBIntegerVector,
   DuckDBIntervalVector,
@@ -38,7 +40,6 @@ import {
   DuckDBTimestampVector,
   DuckDBTinyIntVector,
   DuckDBType,
-  DuckDBTypeId,
   DuckDBUBigIntVector,
   DuckDBUHugeIntVector,
   DuckDBUIntegerVector,
@@ -57,6 +58,7 @@ import {
   VARCHAR,
   arrayValue,
   blobValue,
+  geometryValue,
   listValue,
   mapValue,
   structValue,
@@ -705,6 +707,8 @@ describe('appender', () => {
         assertValues(resultChunk, 53, DuckDBStructVector, columns[53]); // struct_of_fixed_array
         assertValues(resultChunk, 54, DuckDBArrayVector, columns[54]); // fixed_array_of_int_list
         assertValues(resultChunk, 55, DuckDBListVector, columns[55]); // list_of_fixed_int_array
+        assertValues(resultChunk, 56, DuckDBTimeNSVector, columns[56]); // time_ns
+        assertValues(resultChunk, 57, DuckDBGeometryVector, columns[57]); // geometry
       }
     });
   });
@@ -782,12 +786,7 @@ describe('appender', () => {
           if (value === null) {
             appender.appendNull();
           } else {
-            if (type.typeId === DuckDBTypeId.GEOMETRY) {
-              // TODO: Appending GEOMETRY is not yet supported
-              appender.appendNull();
-            } else {
-              appender.appendValue(value, type);
-            }
+            appender.appendValue(value, type);
           }
         }
         appender.endRow();
@@ -877,7 +876,37 @@ describe('appender', () => {
         assertValues(resultChunk, 54, DuckDBArrayVector, columns[54]); // fixed_array_of_int_list
         assertValues(resultChunk, 55, DuckDBListVector, columns[55]); // list_of_fixed_int_array
         assertValues(resultChunk, 56, DuckDBTimeNSVector, columns[56]); // time_ns
+        assertValues(resultChunk, 57, DuckDBGeometryVector, columns[57]); // geometry
       }
+    });
+  });
+  test('append geometry', async () => {
+    await withConnection(async (connection) => {
+      await connection.run('create table target(g GEOMETRY)');
+      const point = await connection.runAndReadAll(
+        `select 'POINT(1 2)'::GEOMETRY`,
+      );
+      const value = point.getRows()[0][0] as DuckDBGeometryValue;
+      const appender = await connection.createAppender('target');
+      appender.appendGeometry(value);
+      appender.endRow();
+      appender.appendValue(value);
+      appender.endRow();
+      appender.closeSync();
+      const reader = await connection.runAndReadAll(
+        'select ST_AsText(g) from target',
+      );
+      assert.deepEqual(reader.getRows(), [['POINT (1 2)'], ['POINT (1 2)']]);
+    });
+  });
+  test('append geometry rejects invalid WKB', async () => {
+    await withConnection(async (connection) => {
+      await connection.run('create table target(g GEOMETRY)');
+      const appender = await connection.createAppender('target');
+      assert.throws(
+        () => appender.appendGeometry(geometryValue(new Uint8Array([1, 2, 3]))),
+        /Could not convert BLOB to GEOMETRY/,
+      );
     });
   });
   // Casting null to every type's toString() parses a 70,000-value ENUM, which
