@@ -1,4 +1,4 @@
-import { assert, beforeAll, describe, test } from 'vitest';
+import { assert, beforeAll, describe, expect, test } from 'vitest';
 import {
   ANY,
   ARRAY,
@@ -16,6 +16,7 @@ import {
   DuckDBDataChunk,
   DuckDBDoubleVector,
   DuckDBEnum8Vector,
+  DuckDBGeometryValue,
   DuckDBIntegerVector,
   DuckDBListVector,
   DuckDBMapVector,
@@ -33,6 +34,7 @@ import {
   DuckDBVarCharVector,
   ENUM,
   FLOAT,
+  GEOMETRY,
   INTEGER,
   LIST,
   MAP,
@@ -51,6 +53,7 @@ import {
   arrayValue,
   bitValue,
   decimalValue,
+  geometryValue,
   listValue,
   mapValue,
   structValue,
@@ -611,6 +614,48 @@ describe('prepared statements', () => {
       assert.deepEqual(prepared.parameterType(3), INTEGER);
       const result = await prepared.run();
       assert.deepEqual(result.columnType(2), INTEGER);
+    });
+  });
+  test('should support binding geometry', async () => {
+    await withConnection(async (connection) => {
+      const point = await connection.runAndReadAll(
+        `select 'POINT(1 2)'::GEOMETRY`,
+      );
+      const value = point.getRows()[0][0] as DuckDBGeometryValue;
+
+      const prepared = await connection.prepare(
+        'select ST_AsText($1::GEOMETRY)',
+      );
+      prepared.bindGeometry(1, value);
+      assert.deepEqual((await prepared.runAndReadAll()).getRows(), [
+        ['POINT (1 2)'],
+      ]);
+
+      // Type inferred from the value.
+      await connection.run('create table target(g GEOMETRY)');
+      await connection.run('insert into target values ($1)', [value]);
+      await connection.run('insert into target values ($1)', [value], [
+        GEOMETRY,
+      ]);
+      const reader = await connection.runAndReadAll(
+        'select ST_AsText(g) from target',
+      );
+      assert.deepEqual(reader.getRows(), [['POINT (1 2)'], ['POINT (1 2)']]);
+    });
+  });
+  test('bound geometry is a BLOB where the target type is unknown', async () => {
+    await withConnection(async (connection) => {
+      const prepared = await connection.prepare('select ST_AsText($1)');
+      prepared.bindGeometry(
+        1,
+        geometryValue(
+          new Uint8Array([
+            1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xf0, 0x3f, 0, 0, 0, 0, 0, 0, 0,
+            0x40,
+          ]),
+        ),
+      );
+      await expect(prepared.run()).rejects.toThrow(/st_astext\(BLOB\)/);
     });
   });
   test('runAndReadAll with params', async () => {

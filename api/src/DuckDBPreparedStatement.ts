@@ -15,6 +15,7 @@ import {
   DuckDBStructType,
   DuckDBType,
   DuckDBUnionType,
+  GEOMETRY,
   TIMESTAMP_MS,
   TIMESTAMP_NS,
   TIMESTAMP_S,
@@ -33,6 +34,7 @@ import {
   DuckDBBitValue,
   DuckDBDateValue,
   DuckDBDecimalValue,
+  DuckDBGeometryValue,
   DuckDBIntervalValue,
   DuckDBListValue,
   DuckDBMapValue,
@@ -285,6 +287,9 @@ export class DuckDBPreparedStatement {
   }
   public bindBit(parameterIndex: number, value: DuckDBBitValue) {
     this.bindValue(parameterIndex, value, BIT);
+  }
+  public bindGeometry(parameterIndex: number, value: DuckDBGeometryValue) {
+    this.bindValue(parameterIndex, value, GEOMETRY);
   }
   public bindVariant(
     parameterIndex: number,

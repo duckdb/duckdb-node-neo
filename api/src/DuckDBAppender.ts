@@ -14,6 +14,7 @@ import {
   DuckDBStructType,
   DuckDBType,
   DuckDBUnionType,
+  GEOMETRY,
   TIMESTAMP_MS,
   TIMESTAMP_NS,
   TIMESTAMP_S,
@@ -30,6 +31,7 @@ import {
   DuckDBBitValue,
   DuckDBDateValue,
   DuckDBDecimalValue,
+  DuckDBGeometryValue,
   DuckDBIntervalValue,
   DuckDBListValue,
   DuckDBMapValue,
@@ -222,6 +224,9 @@ export class DuckDBAppender {
   }
   public appendBit(value: DuckDBBitValue) {
     this.appendValue(value, BIT);
+  }
+  public appendGeometry(value: DuckDBGeometryValue) {
+    this.appendValue(value, GEOMETRY);
   }
   public appendBigNum(value: bigint) {
     this.appendValue(value, BIGNUM);

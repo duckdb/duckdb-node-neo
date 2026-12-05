@@ -241,6 +241,7 @@ These are:
 | `BLOB` | `blobValue` |
 | `DATE` | `dateValue` |
 | `DECIMAL` | `decimalValue` |
+| `GEOMETRY` | `geometryValue` |
 | `INTERVAL` | `intervalValue` |
 | `LIST` | `listValue` |
 | `MAP` | `mapValue` |
@@ -256,6 +257,12 @@ These are:
 | `TIMESTAMP_NS` | `timestampNanosValue` |
 | `UNION` | `unionValue` |
 | `UUID` | `uuidValue` |
+
+A `GEOMETRY` value holds WKB bytes. The DuckDB C API cannot create
+`GEOMETRY` values, so one is bound or appended as a `BLOB`, which DuckDB
+converts where the target type is known, such as a `GEOMETRY` column or
+an explicit cast. Elsewhere, cast the parameter, as in
+`ST_AsText($1::GEOMETRY)`.
 
 Alternatively, `jsToDuckDBValue` converts a plain JS value to the form
 a given DuckDB type expects, so these functions need not be called

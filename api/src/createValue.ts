@@ -315,9 +315,10 @@ export function createValue(type: DuckDBType, input: DuckDBValue): Value {
       throw new Error(`input is not a DuckDBTimeNSValue`);
     case DuckDBTypeId.GEOMETRY:
       if (input instanceof DuckDBGeometryValue) {
-        throw new Error(`Creating values of type GEOMETRY is not yet supported.`);
-        // TODO: create_geometry doesn't exist; create_blob results in Failed to cast value: Unimplemented type for cast (BLOB -> GEOMETRY)
-        // return duckdb.create_blob(input.bytes);
+        // The C API cannot create GEOMETRY values, so this creates a BLOB
+        // of the WKB bytes, which DuckDB casts to GEOMETRY where the
+        // target type is known.
+        return duckdb.create_blob(input.bytes);
       }
       throw new Error(`input is not a DuckDBGeometryValue`);
     case DuckDBTypeId.VARIANT: {
