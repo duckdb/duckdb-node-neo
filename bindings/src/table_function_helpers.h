@@ -215,8 +215,19 @@ inline TableFunctionHolder *GetTableFunctionHolderFromExternal(Napi::Env env, Na
   return GetDataFromExternal<TableFunctionHolder>(env, TableFunctionTypeTag, value, "Invalid table function argument");
 }
 
+// For everything but destroy. Destroying frees DuckDB's function object and,
+// through its delete callback, the internal extra info, so a setter on a
+// destroyed handle would write into freed memory.
+inline TableFunctionHolder *GetLiveTableFunctionHolderFromExternal(Napi::Env env, Napi::Value value) {
+  auto holder = GetTableFunctionHolderFromExternal(env, value);
+  if (!holder->table_function) {
+    throw Napi::Error::New(env, "Table function has been destroyed");
+  }
+  return holder;
+}
+
 inline duckdb_table_function GetTableFunctionFromExternal(Napi::Env env, Napi::Value value) {
-  return GetTableFunctionHolderFromExternal(env, value)->table_function;
+  return GetLiveTableFunctionHolderFromExternal(env, value)->table_function;
 }
 
 // Bind data and init data

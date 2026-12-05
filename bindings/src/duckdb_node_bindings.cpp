@@ -3556,8 +3556,10 @@ private:
   Napi::Value destroy_scalar_function_sync(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto holder = GetScalarFunctionHolderFromExternal(env, info[0]);
-    // duckdb_destroy_scalar_function is a no-op if already destroyed
+    // duckdb_destroy_scalar_function is a no-op if already destroyed. It runs the
+    // delete callback for the extra info, so the holder must forget it.
     duckdb_destroy_scalar_function(&holder->scalar_function);
+    holder->internal_extra_info = nullptr;
     return env.Undefined();
   }
 
@@ -3623,7 +3625,7 @@ private:
   // function scalar_function_set_extra_info(scalar_function: ScalarFunction, extra_info: object): void
   Napi::Value scalar_function_set_extra_info(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto holder = GetScalarFunctionHolderFromExternal(env, info[0]);
+    auto holder = GetLiveScalarFunctionHolderFromExternal(env, info[0]);
     auto user_extra_info = info[1].As<Napi::Object>();
     holder->EnsureInternalExtraInfo(ref_reaper);
     holder->internal_extra_info->SetUserExtraInfo(ref_reaper, user_extra_info);
@@ -3634,7 +3636,7 @@ private:
   // function scalar_function_set_bind(scalar_function: ScalarFunction, func: ScalarFunctionBindFunction): void
   Napi::Value scalar_function_set_bind(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto holder = GetScalarFunctionHolderFromExternal(env, info[0]);
+    auto holder = GetLiveScalarFunctionHolderFromExternal(env, info[0]);
     auto func = info[1].As<Napi::Function>();
     holder->EnsureInternalExtraInfo(ref_reaper);
     holder->internal_extra_info->SetBindFunction(env, func);
@@ -3672,7 +3674,7 @@ private:
   // function scalar_function_set_function(scalar_function: ScalarFunction, func: ScalarFunctionMainFunction): void
   Napi::Value scalar_function_set_function(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto holder = GetScalarFunctionHolderFromExternal(env, info[0]);
+    auto holder = GetLiveScalarFunctionHolderFromExternal(env, info[0]);
     auto func = info[1].As<Napi::Function>();
     holder->EnsureInternalExtraInfo(ref_reaper);
     holder->internal_extra_info->SetMainFunction(env, func);
@@ -3785,7 +3787,7 @@ private:
   // function scalar_function_set_init(scalar_function: ScalarFunction, func: ScalarFunctionInitFunction): void
   Napi::Value scalar_function_set_init(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto holder = GetScalarFunctionHolderFromExternal(env, info[0]);
+    auto holder = GetLiveScalarFunctionHolderFromExternal(env, info[0]);
     auto func = info[1].As<Napi::Function>();
     holder->EnsureInternalExtraInfo(ref_reaper);
     holder->internal_extra_info->SetInitFunction(env, func);
@@ -3889,8 +3891,10 @@ private:
   Napi::Value destroy_table_function_sync(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto holder = GetTableFunctionHolderFromExternal(env, info[0]);
-    // duckdb_destroy_table_function is a no-op if already destroyed
+    // duckdb_destroy_table_function is a no-op if already destroyed. It runs the
+    // delete callback for the extra info, so the holder must forget it.
     duckdb_destroy_table_function(&holder->table_function);
+    holder->internal_extra_info = nullptr;
     return env.Undefined();
   }
 
@@ -3929,7 +3933,7 @@ private:
   // function table_function_set_extra_info(table_function: TableFunction, extra_info: object): void
   Napi::Value table_function_set_extra_info(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto holder = GetTableFunctionHolderFromExternal(env, info[0]);
+    auto holder = GetLiveTableFunctionHolderFromExternal(env, info[0]);
     auto user_extra_info = info[1].As<Napi::Object>();
     holder->EnsureInternalExtraInfo(ref_reaper);
     holder->internal_extra_info->SetUserExtraInfo(ref_reaper, user_extra_info);
@@ -3940,7 +3944,7 @@ private:
   // function table_function_set_bind(table_function: TableFunction, func: TableFunctionBindFunction): void
   Napi::Value table_function_set_bind(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto holder = GetTableFunctionHolderFromExternal(env, info[0]);
+    auto holder = GetLiveTableFunctionHolderFromExternal(env, info[0]);
     auto func = info[1].As<Napi::Function>();
     holder->EnsureInternalExtraInfo(ref_reaper);
     holder->internal_extra_info->SetBindFunction(env, func);
@@ -3952,7 +3956,7 @@ private:
   // function table_function_set_init(table_function: TableFunction, func: TableFunctionInitFunction): void
   Napi::Value table_function_set_init(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto holder = GetTableFunctionHolderFromExternal(env, info[0]);
+    auto holder = GetLiveTableFunctionHolderFromExternal(env, info[0]);
     auto func = info[1].As<Napi::Function>();
     holder->EnsureInternalExtraInfo(ref_reaper);
     holder->internal_extra_info->SetInitFunction(env, func);
@@ -3964,7 +3968,7 @@ private:
   // function table_function_set_local_init(table_function: TableFunction, func: TableFunctionInitFunction): void
   Napi::Value table_function_set_local_init(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto holder = GetTableFunctionHolderFromExternal(env, info[0]);
+    auto holder = GetLiveTableFunctionHolderFromExternal(env, info[0]);
     auto func = info[1].As<Napi::Function>();
     holder->EnsureInternalExtraInfo(ref_reaper);
     holder->internal_extra_info->SetLocalInitFunction(env, func);
@@ -3976,7 +3980,7 @@ private:
   // function table_function_set_function(table_function: TableFunction, func: TableFunctionMainFunction): void
   Napi::Value table_function_set_function(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto holder = GetTableFunctionHolderFromExternal(env, info[0]);
+    auto holder = GetLiveTableFunctionHolderFromExternal(env, info[0]);
     auto func = info[1].As<Napi::Function>();
     holder->EnsureInternalExtraInfo(ref_reaper);
     holder->internal_extra_info->SetMainFunction(env, func);
