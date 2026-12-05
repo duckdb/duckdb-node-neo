@@ -171,8 +171,8 @@ describe('Symbol.dispose', () => {
       }
       const reader = await connection.runAndReadAll('select seven() as s, v from one_row()');
       assert.deepEqual(reader.getRows(), [[7, 'row']]);
-      assert.throws(() => connection.registerScalarFunction(scalar), /Failed to register scalar function/);
-      assert.throws(() => connection.registerTableFunction(table), /Failed to register table function/);
+      assert.throws(() => connection.registerScalarFunction(scalar), /Scalar function has been destroyed/);
+      assert.throws(() => connection.registerTableFunction(table), /Table function has been destroyed/);
     });
   });
   test('connection and instance: closed on leaving the scope', async () => {
