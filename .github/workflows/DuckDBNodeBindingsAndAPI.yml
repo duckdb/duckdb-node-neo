@@ -472,23 +472,23 @@ jobs:
 
       - name: Record Node directory
         shell: bash
-        run: echo "NODE_DIR=D:\\a\\node-v24.10.0" >> "$GITHUB_ENV"
+        run: echo "NODE_DIR=$RUNNER_TEMP\\node-v24.10.0" >> "$GITHUB_ENV"
 
       - name: Cache Node directory
         id: cache-node-dir
         uses: actions/cache@v5
         with:
-          path: D:\\a\\node-v24.10.0
-          key: node-dir-v24.10.0-win-x64
+          path: ${{ env.NODE_DIR }}
+          key: node-dir-v24.10.0-win-x64-runner-temp
 
       - name: Download Node headers
         if: steps.cache-node-dir.outputs.cache-hit != 'true'
         shell: bash
-        run: curl -sSL "https://nodejs.org/download/release/v24.10.0/node-v24.10.0-headers.tar.gz" -o "D:/a/node-v24.10.0-headers.tar.gz"
+        run: curl -sSL "https://nodejs.org/download/release/v24.10.0/node-v24.10.0-headers.tar.gz" -o "$RUNNER_TEMP/node-v24.10.0-headers.tar.gz"
 
       - name: Extract Node headers
         if: steps.cache-node-dir.outputs.cache-hit != 'true'
-        run: tar -xzf D:\a\node-v24.10.0-headers.tar.gz -C D:\a
+        run: tar -xzf "$env:RUNNER_TEMP\node-v24.10.0-headers.tar.gz" -C "$env:RUNNER_TEMP"
 
       - name: Download Node lib
         if: steps.cache-node-dir.outputs.cache-hit != 'true'
@@ -541,23 +541,23 @@ jobs:
 
       - name: Record Node directory
         shell: bash
-        run: echo "NODE_DIR=C:\\a\\node-v24.10.0" >> "$GITHUB_ENV"
+        run: echo "NODE_DIR=$RUNNER_TEMP\\node-v24.10.0" >> "$GITHUB_ENV"
 
       - name: Cache Node directory
         id: cache-node-dir
         uses: actions/cache@v5
         with:
-          path: C:\\a\\node-v24.10.0
-          key: node-dir-v24.10.0-win-arm64
+          path: ${{ env.NODE_DIR }}
+          key: node-dir-v24.10.0-win-arm64-runner-temp
 
       - name: Download Node headers
         if: steps.cache-node-dir.outputs.cache-hit != 'true'
         shell: bash
-        run: curl -sSL "https://nodejs.org/download/release/v24.10.0/node-v24.10.0-headers.tar.gz" -o "C:/a/node-v24.10.0-headers.tar.gz"
+        run: curl -sSL "https://nodejs.org/download/release/v24.10.0/node-v24.10.0-headers.tar.gz" -o "$RUNNER_TEMP/node-v24.10.0-headers.tar.gz"
 
       - name: Extract Node headers
         if: steps.cache-node-dir.outputs.cache-hit != 'true'
-        run: tar -xzf C:\a\node-v24.10.0-headers.tar.gz -C C:\a
+        run: tar -xzf "$env:RUNNER_TEMP\node-v24.10.0-headers.tar.gz" -C "$env:RUNNER_TEMP"
 
       - name: Download Node lib
         if: steps.cache-node-dir.outputs.cache-hit != 'true'
