@@ -326,4 +326,25 @@ describe('results', () => {
       }
     });
   });
+
+  test('VARCHAR keeps a leading U+FEFF', async () => {
+    await withConnection(async (connection) => {
+      const reader = await connection.runAndReadAll(
+        `select
+          chr(65279) || 'abc' as inline,
+          chr(65279) || 'longer than twelve bytes' as pointer,
+          'x' || chr(65279) || 'abc' as middle,
+          $1::VARCHAR as bound`,
+        ['\uFEFFabc'],
+      );
+      assert.deepEqual(reader.getRows(), [
+        [
+          '\uFEFFabc',
+          '\uFEFFlonger than twelve bytes',
+          'x\uFEFFabc',
+          '\uFEFFabc',
+        ],
+      ]);
+    });
+  });
 });
