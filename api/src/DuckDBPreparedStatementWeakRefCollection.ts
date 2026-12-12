@@ -1,31 +1,18 @@
 import { DuckDBPreparedStatement } from './DuckDBPreparedStatement';
 import { DuckDBPreparedStatementCollection } from './DuckDBPreparedStatementCollection';
+import { WeakRefCollection } from './WeakRefCollection';
 
 export class DuckDBPreparedStatementWeakRefCollection
   implements DuckDBPreparedStatementCollection
 {
-  preparedStatements: WeakRef<DuckDBPreparedStatement>[] = [];
-  lastPruneTime: number = 0;
+  private readonly preparedStatements =
+    new WeakRefCollection<DuckDBPreparedStatement>();
   public add(prepared: DuckDBPreparedStatement) {
-    const now = performance.now();
-    if (now - this.lastPruneTime > 1000) {
-      this.lastPruneTime = now;
-      this.prune();
-    }
-    this.preparedStatements.push(new WeakRef(prepared));
+    this.preparedStatements.add(prepared);
   }
   public destroySync() {
-    for (const preparedRef of this.preparedStatements) {
-      const prepared = preparedRef.deref();
-      if (prepared) {
-        prepared.destroySync();
-      }
+    for (const prepared of this.preparedStatements.takeAll()) {
+      prepared.destroySync();
     }
-    this.preparedStatements = [];
-  }
-  private prune() {
-    this.preparedStatements = this.preparedStatements.filter(
-      (ref) => !!ref.deref()
-    );
   }
 }

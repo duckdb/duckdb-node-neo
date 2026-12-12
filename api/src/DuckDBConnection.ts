@@ -54,7 +54,9 @@ export class DuckDBConnection {
   public get clientContext(): DuckDBClientContext {
     return this.getClientContext();
   }
+  /** Throws once the connection is disconnected. */
   public getClientContext(): DuckDBClientContext {
+    this.assertConnected();
     return new DuckDBClientContext(
       duckdb.connection_get_client_context(this.connection),
       this,

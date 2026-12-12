@@ -40,14 +40,27 @@ export class DuckDBInstance {
 
   /**
    * Closes the file handles opened through this instance's connections
-   * first.
+   * first. If closing one fails, the rest are still closed, and so is the
+   * instance; the first error is then thrown.
    */
   public closeSync() {
     this.closed = true;
+    let firstError: unknown;
+    let failed = false;
     for (const fileHandle of this.fileHandles.takeAll()) {
-      fileHandle.closeSync();
+      try {
+        fileHandle.closeSync();
+      } catch (err) {
+        if (!failed) {
+          failed = true;
+          firstError = err;
+        }
+      }
     }
     duckdb.close_sync(this.db);
+    if (failed) {
+      throw firstError;
+    }
   }
 
   /** @internal */

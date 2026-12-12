@@ -271,6 +271,10 @@ suite('file system', () => {
       expect(() => fileSystem.openSync(filePath, [FileFlag.READ])).toThrow(
         'Connection disconnected',
       );
+      expect(() => connection.fileSystem).toThrow('Connection disconnected');
+      expect(() => connection.clientContext).toThrow(
+        'Connection disconnected',
+      );
     } finally {
       instance.closeSync();
     }
