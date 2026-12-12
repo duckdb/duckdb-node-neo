@@ -21,10 +21,15 @@ public:
 
 protected:
 
+  // Runs on the JS thread. Throwing a Napi::Error rejects the promise.
   virtual Napi::Value Result() = 0;
 
   void OnOK() override {
-		deferred_.Resolve(Result());
+    try {
+      deferred_.Resolve(Result());
+    } catch (const Napi::Error &e) {
+      deferred_.Reject(e.Value());
+    }
 	}
 
 	void OnError(const Napi::Error &e) override {
@@ -153,6 +158,7 @@ private:
 
 };
 
+// Counted as a connect in flight on its database.
 class ConnectWorker : public PromiseWorker {
 
 public:
@@ -160,8 +166,17 @@ public:
   ConnectWorker(Napi::Env env, Napi::Value databaseValue)
     : PromiseWorker(env),
     database_holder_(GetDatabaseHolderFromExternal(env, databaseValue)),
-    database_(database_holder_->database)
+    database_(database_holder_->closed ? nullptr : database_holder_->database)
   {
+    if (database_) {
+      database_holder_->connects_in_flight++;
+    }
+  }
+
+  ~ConnectWorker() {
+    if (database_) {
+      ReleaseDatabaseConnectInFlight(database_holder_.get());
+    }
   }
 
 protected:
@@ -177,12 +192,17 @@ protected:
   }
 
   Napi::Value Result() override {
+    if (database_holder_->closed) {
+      duckdb_disconnect(&connection_);
+      throw Napi::Error::New(Env(), "Failed to connect: instance closed");
+    }
     return CreateExternalForConnection(Env(), connection_, database_holder_);
   }
 
 private:
 
   std::shared_ptr<duckdb_database_holder> database_holder_;
+  // Null if the database was already closed.
   duckdb_database database_;
   duckdb_connection connection_ = nullptr;
 

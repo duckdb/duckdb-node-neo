@@ -934,6 +934,10 @@ export function open(path?: string, config?: Config): Promise<Database>;
 // not exposed: consolidated into open
 
 // DUCKDB_C_API void duckdb_close(duckdb_database *database);
+/**
+ * Closes the database's open file handles first. If a connect is in flight, the
+ * database closes once it finishes, and that connect fails.
+ */
 export function close_sync(database: Database): void;
 
 // DUCKDB_C_API const char *duckdb_library_version(void);

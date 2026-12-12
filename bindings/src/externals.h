@@ -32,6 +32,8 @@ Napi::External<T> CreateExternalWithoutFinalizer(Napi::Env env, const napi_type_
 // The chain is file handle -> file system -> client context -> connection ->
 // database. Explicitly closing or disconnecting a parent still takes effect at
 // once, and closing a database also closes its open file handles first.
+//
+// Holder state is only read and written on the JS thread.
 
 template<typename T>
 inline void FinalizeSharedHolder(Napi::BasicEnv, std::shared_ptr<T> *shared_holder_ptr) {
@@ -157,19 +159,40 @@ inline duckdb_config_option GetConfigOptionFromExternal(Napi::Env env, Napi::Val
 
 struct duckdb_file_handle_holder;
 
+// close_sync while a connect is in flight defers duckdb_close until the last
+// such connect finishes.
 struct duckdb_database_holder {
   // Null once closed.
   duckdb_database database;
+  // Set by an explicit close, even while duckdb_close is deferred.
+  bool closed = false;
+  uint32_t connects_in_flight = 0;
   // File handles opened through this database and not yet destroyed, so that
   // closing the database can close them first. Each owns a chain of holders
   // leading back here, so none can outlive this holder.
-  std::unordered_set<duckdb_file_handle_holder*> open_file_handles;
+  std::unordered_set<duckdb_file_handle_holder*> open_file_handles {};
 
   ~duckdb_database_holder() {
     // duckdb_close is a no-op if already closed
     duckdb_close(&database);
   }
 };
+
+// Marks the database closed, and closes it unless a connect is in flight.
+inline void RequestDatabaseClose(duckdb_database_holder *database_holder_ptr) {
+  database_holder_ptr->closed = true;
+  if (database_holder_ptr->connects_in_flight == 0) {
+    // duckdb_close is a no-op if already closed
+    duckdb_close(&database_holder_ptr->database);
+  }
+}
+
+inline void ReleaseDatabaseConnectInFlight(duckdb_database_holder *database_holder_ptr) {
+  database_holder_ptr->connects_in_flight--;
+  if (database_holder_ptr->closed && database_holder_ptr->connects_in_flight == 0) {
+    duckdb_close(&database_holder_ptr->database);
+  }
+}
 
 struct duckdb_connection_holder {
   // Null once disconnected.
@@ -210,8 +233,10 @@ inline const std::shared_ptr<duckdb_database_holder> &GetDatabaseHolderFromExter
   return GetSharedHolderFromExternal<duckdb_database_holder>(env, DatabaseTypeTag, value, "Invalid database argument");
 }
 
+// Null once closed, even while duckdb_close is deferred.
 inline duckdb_database GetDatabaseFromExternal(Napi::Env env, Napi::Value value) {
-  return GetDatabaseHolderFromExternal(env, value)->database;
+  auto &database_holder = GetDatabaseHolderFromExternal(env, value);
+  return database_holder->closed ? nullptr : database_holder->database;
 }
 
 inline void FinalizeDataChunk(Napi::BasicEnv, duckdb_data_chunk chunk) {
