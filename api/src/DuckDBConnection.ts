@@ -6,6 +6,8 @@ import {
   DuckDBConfigOptionSetting,
 } from './DuckDBConfigOption';
 import { DuckDBExtractedStatements } from './DuckDBExtractedStatements';
+import type { DuckDBFileHandle } from './DuckDBFileHandle';
+import { DuckDBFileSystem } from './DuckDBFileSystem';
 import { DuckDBInstance } from './DuckDBInstance';
 import { DuckDBMaterializedResult } from './DuckDBMaterializedResult';
 import { DuckDBPendingResult } from './DuckDBPendingResult';
@@ -21,8 +23,12 @@ import { DuckDBValue } from './values';
 export class DuckDBConnection {
   private readonly connection: duckdb.Connection;
   private readonly preparedStatements: DuckDBPreparedStatementWeakRefCollection;
-  constructor(connection: duckdb.Connection) {
+  private readonly instance: DuckDBInstance;
+  private disconnected = false;
+  /** @internal */
+  constructor(connection: duckdb.Connection, instance: DuckDBInstance) {
     this.connection = connection;
+    this.instance = instance;
     this.preparedStatements = new DuckDBPreparedStatementWeakRefCollection();
   }
   public static async create(
@@ -38,6 +44,7 @@ export class DuckDBConnection {
     this.disconnectSync();
   }
   public disconnectSync() {
+    this.disconnected = true;
     this.preparedStatements.destroySync();
     duckdb.disconnect_sync(this.connection);
   }
@@ -48,10 +55,28 @@ export class DuckDBConnection {
   public get clientContext(): DuckDBClientContext {
     return this.getClientContext();
   }
+  /** Throws once the connection is disconnected. */
   public getClientContext(): DuckDBClientContext {
+    this.assertConnected();
     return new DuckDBClientContext(
-      duckdb.connection_get_client_context(this.connection)
+      duckdb.connection_get_client_context(this.connection),
+      this,
     );
+  }
+  /** @internal */
+  assertConnected() {
+    if (this.disconnected) {
+      throw new Error('Connection disconnected');
+    }
+  }
+  /** @internal */
+  assertCanOpenFiles() {
+    this.assertConnected();
+    this.instance.assertOpen();
+  }
+  /** @internal */
+  trackFileHandle(fileHandle: DuckDBFileHandle) {
+    this.instance.trackFileHandle(fileHandle);
   }
   public interrupt() {
     duckdb.interrupt(this.connection);
@@ -332,5 +357,12 @@ export class DuckDBConnection {
   /** Same as `clientContext.getConfigOption`. */
   public getConfigOption(name: string): DuckDBConfigOptionSetting | null {
     return this.getClientContext().getConfigOption(name);
+  }
+  public get fileSystem(): DuckDBFileSystem {
+    return this.getFileSystem();
+  }
+  /** Same as `clientContext.getFileSystem`. */
+  public getFileSystem(): DuckDBFileSystem {
+    return this.getClientContext().getFileSystem();
   }
 }

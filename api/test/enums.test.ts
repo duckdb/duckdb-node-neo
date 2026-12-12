@@ -1,6 +1,7 @@
 import { assert, beforeAll, describe, test } from 'vitest';
 import {
   ConfigOptionScope,
+  FileFlag,
   ResultReturnType,
   StatementType,
 } from '../src';
@@ -18,6 +19,16 @@ describe('enums', () => {
     assert.equal(ConfigOptionScope.GLOBAL, 3);
 
     assert.equal(ConfigOptionScope[ConfigOptionScope.SESSION], 'SESSION');
+  });
+  test('FileFlag enum', () => {
+    assert.equal(FileFlag.INVALID, 0);
+    assert.equal(FileFlag.READ, 1);
+    assert.equal(FileFlag.WRITE, 2);
+    assert.equal(FileFlag.CREATE, 3);
+    assert.equal(FileFlag.CREATE_NEW, 4);
+    assert.equal(FileFlag.APPEND, 5);
+
+    assert.equal(FileFlag[FileFlag.APPEND], 'APPEND');
   });
   test('ReturnResultType enum', () => {
     assert.equal(ResultReturnType.INVALID, 0);

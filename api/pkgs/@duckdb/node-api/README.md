@@ -163,7 +163,8 @@ try {
 `getCatalog` requires an active transaction and returns `null` otherwise.
 Use `getEntry` only within the transaction in which the catalog was
 acquired, while its database remains attached and its connection remains
-open. Retaining a catalog does not extend these lifetimes.
+open. `getEntry` throws once the connection disconnects; the transaction
+and attachment are not checked.
 
 When using a client context from a registered function's callback, perform
 catalog lookups synchronously in that callback. Store entry snapshots in
@@ -340,9 +341,9 @@ collected can't report a failure.
 
 Every class with a `closeSync`, `disconnectSync`, or `destroySync` method
 implements `Symbol.dispose`: instances, connections, prepared statements,
-results, result readers, pending results, appenders, and scalar and table
-functions. A `using` declaration closes the object on every way out of the
-scope, including a thrown error:
+results, result readers, pending results, appenders, file handles, and
+scalar and table functions. A `using` declaration closes the object on
+every way out of the scope, including a thrown error:
 
 ```ts
 {
@@ -1329,6 +1330,48 @@ under another name; it keeps its type. Registering a name that is already
 an option throws. A built-in setting's name is accepted, but then `SET`
 changes the built-in setting while reads return the new option, so pick a
 name no setting has.
+
+### File System
+
+```ts
+import { FileFlag } from '@duckdb/node-api';
+
+const fileSystem = connection.fileSystem;
+{
+  using writer = fileSystem.openSync('notes.txt', [
+    FileFlag.WRITE,
+    FileFlag.CREATE,
+  ]);
+  writer.writeSync(new TextEncoder().encode('hello'));
+  writer.syncSync();
+}
+{
+  using reader = fileSystem.openSync('notes.txt', [FileFlag.READ]);
+  const buffer = new Uint8Array(reader.size);
+  const bytesRead = reader.readSync(buffer);
+  const text = new TextDecoder().decode(buffer.subarray(0, bytesRead));
+  // 'hello'
+}
+```
+
+This is DuckDB's file system, so paths go through the same layer as SQL
+file access, including any file systems added by extensions. The flags
+must include `READ`, `WRITE`, or both; add `CREATE` to create a missing
+file, with `CREATE_NEW` to fail if it exists, or `APPEND` to write at the
+end. Reads and writes start at `position`, which `seek` moves. `readSync`
+returns the number of bytes read, which can be fewer than asked for, and 0
+at the end of the file.
+
+A file system is valid only while its connection is open: `openSync`
+throws once the connection disconnects or its instance closes. A file
+handle stays usable after its connection disconnects, until it is closed
+or its instance closes, which closes it. Declare it with `using`, or call
+`closeSync()`.
+
+In a registered function's callback, use `clientContext.fileSystem`. That
+file system and the handles opened through it are not checked: use the
+file system only during the callback, and close those handles before the
+instance closes, or the process can crash.
 
 ### Extract Statements
 

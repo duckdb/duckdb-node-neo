@@ -11,3 +11,6 @@ export const StatementType = duckdb.StatementType;
 
 export type ConfigOptionScope = duckdb.ConfigOptionScope;
 export const ConfigOptionScope = duckdb.ConfigOptionScope;
+
+export type FileFlag = duckdb.FileFlag;
+export const FileFlag = duckdb.FileFlag;

@@ -144,6 +144,21 @@ describe('catalog', () => {
     }
   );
 
+  test('throw on lookup after the connection disconnects', async () => {
+    const instance = await DuckDBInstance.create();
+    try {
+      const connection = await instance.connect();
+      await connection.run('BEGIN TRANSACTION');
+      const catalog = connection.clientContext.getCatalog('memory')!;
+      connection.disconnectSync();
+      expect(() =>
+        catalog.getEntry(CatalogEntryType.TABLE, 'main', 'missing')
+      ).toThrow('Connection disconnected');
+    } finally {
+      instance.closeSync();
+    }
+  });
+
   test('retain catalog and entry metadata after detaching the database', async () => {
     const instance = await DuckDBInstance.create();
     const connection = await instance.connect();
