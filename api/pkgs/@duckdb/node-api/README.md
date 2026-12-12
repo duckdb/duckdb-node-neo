@@ -1310,7 +1310,8 @@ const setting = connection.getConfigOption('my_batch_size');
 A registered option is a setting of the instance: `SET` changes it,
 `current_setting` and `duckdb_settings()` read it, and `getConfigOption`
 reads it (or any built-in setting) along with the scope of its current
-value. `getConfigOption` returns `null` for a name that is not a setting.
+value. `getConfigOption` returns `null` for a name that is not a setting,
+and also for a registered option whose default is NULL, until it is `SET`.
 In a registered function's callback, use `clientContext.getConfigOption`.
 
 An option needs a name and a type or default value. A plain `SET` uses the
@@ -1319,7 +1320,9 @@ option's `defaultScope`, which is `SESSION` unless set otherwise.
 Whichever of `setType` and `setDefaultValue` runs first fixes the option's
 type, and a default value is cast only when it is set. `create` sets the
 type first, so the default is cast to it. Setting the type after the
-default leaves the default in its own type.
+default leaves the default in its own type. A NULL default needs the type
+set first; otherwise the option's type becomes NULL and `SET` always
+fails.
 
 Registering copies the option, so it can be changed and registered again
 under another name; it keeps its type. Registering a name that is already

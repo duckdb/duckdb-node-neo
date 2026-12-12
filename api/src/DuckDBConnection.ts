@@ -1,7 +1,10 @@
 import duckdb from '@duckdb/node-bindings';
 import { DuckDBAppender } from './DuckDBAppender';
 import { DuckDBClientContext } from './DuckDBClientContext';
-import { DuckDBConfigOption } from './DuckDBConfigOption';
+import {
+  DuckDBConfigOption,
+  DuckDBConfigOptionSetting,
+} from './DuckDBConfigOption';
 import { DuckDBExtractedStatements } from './DuckDBExtractedStatements';
 import { DuckDBInstance } from './DuckDBInstance';
 import { DuckDBMaterializedResult } from './DuckDBMaterializedResult';
@@ -13,7 +16,6 @@ import { DuckDBResultReader } from './DuckDBResultReader';
 import { DuckDBScalarFunction } from './DuckDBScalarFunction';
 import { DuckDBTableFunction } from './DuckDBTableFunction';
 import { DuckDBType } from './DuckDBType';
-import { ConfigOptionScope } from './enums';
 import { DuckDBValue } from './values';
 
 export class DuckDBConnection {
@@ -328,9 +330,7 @@ export class DuckDBConnection {
     duckdb.register_config_option(this.connection, option.config_option);
   }
   /** Same as `clientContext.getConfigOption`. */
-  public getConfigOption(
-    name: string,
-  ): { value: DuckDBValue; scope: ConfigOptionScope } | null {
+  public getConfigOption(name: string): DuckDBConfigOptionSetting | null {
     return this.getClientContext().getConfigOption(name);
   }
 }

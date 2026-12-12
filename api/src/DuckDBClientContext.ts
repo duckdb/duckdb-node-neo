@@ -1,8 +1,7 @@
 import duckdb from '@duckdb/node-bindings';
 import { DuckDBCatalog } from './DuckDBCatalog';
-import { ConfigOptionScope } from './enums';
+import { DuckDBConfigOptionSetting } from './DuckDBConfigOption';
 import { readValue } from './readValue';
-import { DuckDBValue } from './values';
 
 export class DuckDBClientContext {
   private readonly client_context: duckdb.ClientContext;
@@ -27,11 +26,10 @@ export class DuckDBClientContext {
 
   /**
    * Reads a registered or built-in setting, with the scope of its current
-   * value. Returns null if no setting has this name.
+   * value. Returns null if no setting has this name, and also for a
+   * registered option whose default is NULL, until it is `SET`.
    */
-  public getConfigOption(
-    name: string,
-  ): { value: DuckDBValue; scope: ConfigOptionScope } | null {
+  public getConfigOption(name: string): DuckDBConfigOptionSetting | null {
     const result = duckdb.client_context_get_config_option(
       this.client_context,
       name,

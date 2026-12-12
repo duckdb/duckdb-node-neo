@@ -237,6 +237,41 @@ suite('config options', () => {
     });
   });
 
+  test('a null default needs the type set first and reads as null until set', async () => {
+    await withConnection(async (connection) => {
+      connection.registerConfigOption(
+        DuckDBConfigOption.create({
+          name: 'test_null_option',
+          type: INTEGER,
+          defaultValue: null,
+        }),
+      );
+      // DuckDB treats a NULL default like a missing setting.
+      expect(connection.getConfigOption('test_null_option')).toBeNull();
+      await connection.run('SET test_null_option = 5');
+      expect(connection.getConfigOption('test_null_option')).toEqual({
+        value: 5,
+        scope: ConfigOptionScope.SESSION,
+      });
+      // A value SET to NULL reads normally.
+      await connection.run('SET test_null_option = NULL');
+      expect(connection.getConfigOption('test_null_option')).toEqual({
+        value: null,
+        scope: ConfigOptionScope.SESSION,
+      });
+
+      // Without the option's type, a null default makes the type NULL, even
+      // when the value's type is given.
+      const untyped = new DuckDBConfigOption();
+      untyped.setName('test_null_untyped_option');
+      untyped.setDefaultValue(null, INTEGER);
+      connection.registerConfigOption(untyped);
+      await expect(
+        connection.run('SET test_null_untyped_option = 5'),
+      ).rejects.toThrow(/Failed to cast value/);
+    });
+  });
+
   test('read a built-in setting and get null for an unknown name', async () => {
     await withConnection(async (connection) => {
       await connection.run('SET threads = 2');

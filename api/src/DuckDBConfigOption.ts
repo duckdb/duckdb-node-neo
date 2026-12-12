@@ -5,6 +5,11 @@ import { ConfigOptionScope } from './enums';
 import { typeForValue } from './typeForValue';
 import { DuckDBValue } from './values';
 
+export interface DuckDBConfigOptionSetting {
+  value: DuckDBValue;
+  scope: ConfigOptionScope;
+}
+
 /**
  * Whichever of `setType` and `setDefaultValue` runs first fixes the option's
  * type: a default set later is cast to it, and a type set later does not
@@ -34,7 +39,7 @@ export class DuckDBConfigOption {
   }): DuckDBConfigOption {
     const option = new DuckDBConfigOption();
     option.setName(name);
-    if (type) {
+    if (type !== undefined) {
       option.setType(type);
     }
     if (defaultValue !== undefined) {
@@ -62,7 +67,9 @@ export class DuckDBConfigOption {
 
   /**
    * `type` is the value's type, inferred if omitted. Throws if the option's
-   * type is already fixed and the value cannot be cast to it.
+   * type is already fixed and the value cannot be cast to it. A null value
+   * needs the option's type set first; otherwise the option's type becomes
+   * NULL and every `SET` of it fails.
    */
   public setDefaultValue(value: DuckDBValue, type?: DuckDBType) {
     duckdb.config_option_set_default_value(
