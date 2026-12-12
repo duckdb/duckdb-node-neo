@@ -15,6 +15,8 @@ export * from './DuckDBConnection';
 export * from './DuckDBDataChunk';
 export * from './DuckDBDataChunkWriter';
 export * from './DuckDBExtractedStatements';
+export * from './DuckDBFileHandle';
+export * from './DuckDBFileSystem';
 export * from './DuckDBInstance';
 export * from './DuckDBInstanceCache';
 export * from './DuckDBLogicalType';

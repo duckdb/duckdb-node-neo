@@ -6,6 +6,7 @@ import {
   DuckDBConfigOptionSetting,
 } from './DuckDBConfigOption';
 import { DuckDBExtractedStatements } from './DuckDBExtractedStatements';
+import { DuckDBFileSystem } from './DuckDBFileSystem';
 import { DuckDBInstance } from './DuckDBInstance';
 import { DuckDBMaterializedResult } from './DuckDBMaterializedResult';
 import { DuckDBPendingResult } from './DuckDBPendingResult';
@@ -332,5 +333,12 @@ export class DuckDBConnection {
   /** Same as `clientContext.getConfigOption`. */
   public getConfigOption(name: string): DuckDBConfigOptionSetting | null {
     return this.getClientContext().getConfigOption(name);
+  }
+  public get fileSystem(): DuckDBFileSystem {
+    return this.getFileSystem();
+  }
+  /** Same as `clientContext.getFileSystem`. */
+  public getFileSystem(): DuckDBFileSystem {
+    return this.getClientContext().getFileSystem();
   }
 }

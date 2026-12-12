@@ -1,6 +1,7 @@
 import duckdb from '@duckdb/node-bindings';
 import { DuckDBCatalog } from './DuckDBCatalog';
 import { DuckDBConfigOptionSetting } from './DuckDBConfigOption';
+import { DuckDBFileSystem } from './DuckDBFileSystem';
 import { readValue } from './readValue';
 
 export class DuckDBClientContext {
@@ -37,6 +38,19 @@ export class DuckDBClientContext {
     return result
       ? { value: readValue(result.value), scope: result.scope }
       : null;
+  }
+
+  public get fileSystem(): DuckDBFileSystem {
+    return this.getFileSystem();
+  }
+  /**
+   * DuckDB's file system. Valid only while this context's connection is
+   * open.
+   */
+  public getFileSystem(): DuckDBFileSystem {
+    return new DuckDBFileSystem(
+      duckdb.client_context_get_file_system(this.client_context),
+    );
   }
 
   public get connectionId(): number {
