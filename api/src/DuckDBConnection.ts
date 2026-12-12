@@ -25,6 +25,7 @@ export class DuckDBConnection {
   private readonly preparedStatements: DuckDBPreparedStatementWeakRefCollection;
   private readonly instance: DuckDBInstance;
   private disconnected = false;
+  private cachedClientContext: DuckDBClientContext | undefined;
   /** @internal */
   constructor(connection: duckdb.Connection, instance: DuckDBInstance) {
     this.connection = connection;
@@ -55,13 +56,17 @@ export class DuckDBConnection {
   public get clientContext(): DuckDBClientContext {
     return this.getClientContext();
   }
-  /** Throws once the connection is disconnected. */
+  /**
+   * Returns the same object on every call. Throws once the connection is
+   * disconnected.
+   */
   public getClientContext(): DuckDBClientContext {
     this.assertConnected();
-    return new DuckDBClientContext(
+    this.cachedClientContext ??= new DuckDBClientContext(
       duckdb.connection_get_client_context(this.connection),
       this,
     );
+    return this.cachedClientContext;
   }
   /** @internal */
   assertConnected() {

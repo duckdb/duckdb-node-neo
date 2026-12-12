@@ -3,16 +3,19 @@ import { DuckDBClientContext } from './DuckDBClientContext';
 
 export class DuckDBScalarFunctionInitInfo {
   private readonly init_info: duckdb.ScalarFunctionInitInfo;
+  private cachedClientContext: DuckDBClientContext | undefined;
   constructor(init_info: duckdb.ScalarFunctionInitInfo) {
     this.init_info = init_info;
   }
   public get clientContext(): DuckDBClientContext {
     return this.getClientContext();
   }
+  /** Returns the same object on every call. */
   public getClientContext(): DuckDBClientContext {
-    return new DuckDBClientContext(
+    this.cachedClientContext ??= new DuckDBClientContext(
       duckdb.scalar_function_init_get_client_context(this.init_info),
     );
+    return this.cachedClientContext;
   }
   public get extraInfo(): object | undefined {
     return this.getExtraInfo();
