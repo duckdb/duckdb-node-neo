@@ -280,6 +280,26 @@ suite('file system', () => {
     }
   });
 
+  test('a kept client context throws once the connection disconnects', async () => {
+    const instance = await DuckDBInstance.create();
+    try {
+      const connection = await instance.connect();
+      const context = connection.clientContext;
+      expect(context.connectionId).toBeTypeOf('number');
+      connection.disconnectSync();
+      expect(() => context.fileSystem).toThrow('Connection disconnected');
+      expect(() => context.getCatalog('memory')).toThrow(
+        'Connection disconnected',
+      );
+      expect(() => context.getConfigOption('threads')).toThrow(
+        'Connection disconnected',
+      );
+      expect(() => context.connectionId).toThrow('Connection disconnected');
+    } finally {
+      instance.closeSync();
+    }
+  });
+
   test('opening throws once the instance closes', async () => {
     const instance = await DuckDBInstance.create();
     const connection = await instance.connect();

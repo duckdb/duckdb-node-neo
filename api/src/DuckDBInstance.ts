@@ -46,21 +46,17 @@ export class DuckDBInstance {
    */
   public closeSync() {
     this.closed = true;
-    let firstError: unknown;
-    let failed = false;
+    const errors: unknown[] = [];
     for (const fileHandle of this.fileHandles.takeAll()) {
       try {
         fileHandle.closeSync();
       } catch (err) {
-        if (!failed) {
-          failed = true;
-          firstError = err;
-        }
+        errors.push(err);
       }
     }
     duckdb.close_sync(this.db);
-    if (failed) {
-      throw firstError;
+    if (errors.length > 0) {
+      throw errors[0];
     }
   }
 

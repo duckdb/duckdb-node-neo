@@ -12,9 +12,10 @@ export class DuckDBClientContext {
   private readonly connection: DuckDBConnection | undefined;
 
   /**
-   * A context from a connection keeps the connection reachable, and the
-   * catalogs and file systems it returns check that it is still connected.
-   * One from a function callback has no connection, so they are unchecked.
+   * A context from a connection keeps the connection reachable, and its
+   * methods, and the catalogs and file systems it returns, throw once the
+   * connection disconnects. One from a function callback has no
+   * connection, so it and they are unchecked.
    * @internal
    */
   constructor(
@@ -35,7 +36,10 @@ export class DuckDBClientContext {
    * after that scope ends.
    */
   public getCatalog(name: string): DuckDBCatalog | null {
-    const catalog = duckdb.client_context_get_catalog(this.client_context, name);
+    const catalog = duckdb.client_context_get_catalog(
+      this.checkedClientContext(),
+      name,
+    );
     return catalog
       ? new DuckDBCatalog(catalog, this)
       : null;
@@ -48,7 +52,7 @@ export class DuckDBClientContext {
    */
   public getConfigOption(name: string): DuckDBConfigOptionSetting | null {
     const result = duckdb.client_context_get_config_option(
-      this.client_context,
+      this.checkedClientContext(),
       name,
     );
     return result
@@ -62,7 +66,7 @@ export class DuckDBClientContext {
   /** DuckDB's file system, as seen by this context's connection. */
   public getFileSystem(): DuckDBFileSystem {
     return new DuckDBFileSystem(
-      duckdb.client_context_get_file_system(this.client_context),
+      duckdb.client_context_get_file_system(this.checkedClientContext()),
       this,
     );
   }
@@ -74,14 +78,19 @@ export class DuckDBClientContext {
     schemaName: string,
     entryName: string,
   ): duckdb.CatalogEntry | null {
-    this.connection?.assertConnected();
     return duckdb.catalog_get_entry(
       catalog,
-      this.client_context,
+      this.checkedClientContext(),
       type,
       schemaName,
       entryName,
     );
+  }
+
+  /** The native context, after checking the connection is still open. */
+  private checkedClientContext(): duckdb.ClientContext {
+    this.connection?.assertConnected();
+    return this.client_context;
   }
 
   /** @internal */
@@ -95,6 +104,8 @@ export class DuckDBClientContext {
   }
 
   public get connectionId(): number {
-    return duckdb.client_context_get_connection_id(this.client_context);
+    return duckdb.client_context_get_connection_id(
+      this.checkedClientContext(),
+    );
   }
 }
