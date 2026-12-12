@@ -14,9 +14,10 @@ export class DuckDBFileHandle {
    * Keeps the file system, and through it the instance, reachable.
    * @internal
    */
-  public readonly fileSystem: DuckDBFileSystem | undefined;
+  readonly fileSystem: DuckDBFileSystem;
 
-  constructor(file_handle: duckdb.FileHandle, fileSystem?: DuckDBFileSystem) {
+  /** @internal */
+  constructor(file_handle: duckdb.FileHandle, fileSystem: DuckDBFileSystem) {
     this.file_handle = file_handle;
     this.fileSystem = fileSystem;
   }

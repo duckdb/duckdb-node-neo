@@ -5,7 +5,7 @@ import { CatalogEntryType } from './enums';
 
 export class DuckDBCatalog {
   private readonly catalog: duckdb.Catalog;
-  private readonly client_context: duckdb.ClientContext;
+  private readonly clientContext: DuckDBClientContext;
 
   /**
    * Backend type name copied when this catalog is acquired. Remains readable
@@ -13,15 +13,9 @@ export class DuckDBCatalog {
    */
   public readonly typeName: string;
 
-  private readonly clientContext: DuckDBClientContext | undefined;
-
-  constructor(
-    catalog: duckdb.Catalog,
-    client_context: duckdb.ClientContext,
-    clientContext?: DuckDBClientContext,
-  ) {
+  /** @internal */
+  constructor(catalog: duckdb.Catalog, clientContext: DuckDBClientContext) {
     this.catalog = catalog;
-    this.client_context = client_context;
     this.clientContext = clientContext;
     this.typeName = duckdb.catalog_get_type_name(catalog);
   }
@@ -46,9 +40,11 @@ export class DuckDBCatalog {
     schemaName: string,
     entryName: string
   ): DuckDBCatalogEntry | null {
-    this.clientContext?.assertConnected();
-    const entry = duckdb.catalog_get_entry(
-      this.catalog, this.client_context, type, schemaName, entryName
+    const entry = this.clientContext.getCatalogEntry(
+      this.catalog,
+      type,
+      schemaName,
+      entryName,
     );
     return entry ? new DuckDBCatalogEntry(
       duckdb.catalog_entry_get_name(entry),

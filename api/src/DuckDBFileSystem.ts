@@ -11,11 +11,12 @@ import { FileFlag } from './enums';
  */
 export class DuckDBFileSystem {
   private readonly file_system: duckdb.FileSystem;
-  private readonly clientContext: DuckDBClientContext | undefined;
+  private readonly clientContext: DuckDBClientContext;
 
+  /** @internal */
   constructor(
     file_system: duckdb.FileSystem,
-    clientContext?: DuckDBClientContext,
+    clientContext: DuckDBClientContext,
   ) {
     this.file_system = file_system;
     this.clientContext = clientContext;
@@ -26,7 +27,7 @@ export class DuckDBFileSystem {
    * WRITE, or both. Throws DuckDB's error if the file cannot be opened.
    */
   public openSync(path: string, flags: readonly FileFlag[]): DuckDBFileHandle {
-    this.clientContext?.assertCanOpenFiles();
+    this.clientContext.assertCanOpenFiles();
     const options = duckdb.create_file_open_options();
     for (const flag of flags) {
       duckdb.file_open_options_set_flag(options, flag, true);
@@ -35,7 +36,7 @@ export class DuckDBFileSystem {
       duckdb.file_system_open_sync(this.file_system, path, options),
       this,
     );
-    this.clientContext?.trackFileHandle(fileHandle);
+    this.clientContext.trackFileHandle(fileHandle);
     return fileHandle;
   }
 }

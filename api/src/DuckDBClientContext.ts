@@ -4,6 +4,7 @@ import { DuckDBConfigOptionSetting } from './DuckDBConfigOption';
 import type { DuckDBConnection } from './DuckDBConnection';
 import type { DuckDBFileHandle } from './DuckDBFileHandle';
 import { DuckDBFileSystem } from './DuckDBFileSystem';
+import { CatalogEntryType } from './enums';
 import { readValue } from './readValue';
 
 export class DuckDBClientContext {
@@ -14,6 +15,7 @@ export class DuckDBClientContext {
    * A context from a connection keeps the connection reachable, and the
    * catalogs and file systems it returns check that it is still connected.
    * One from a function callback has no connection, so they are unchecked.
+   * @internal
    */
   constructor(
     client_context: duckdb.ClientContext,
@@ -35,7 +37,7 @@ export class DuckDBClientContext {
   public getCatalog(name: string): DuckDBCatalog | null {
     const catalog = duckdb.client_context_get_catalog(this.client_context, name);
     return catalog
-      ? new DuckDBCatalog(catalog, this.client_context, this)
+      ? new DuckDBCatalog(catalog, this)
       : null;
   }
 
@@ -66,17 +68,29 @@ export class DuckDBClientContext {
   }
 
   /** @internal */
-  public assertConnected() {
+  getCatalogEntry(
+    catalog: duckdb.Catalog,
+    type: CatalogEntryType,
+    schemaName: string,
+    entryName: string,
+  ): duckdb.CatalogEntry | null {
     this.connection?.assertConnected();
+    return duckdb.catalog_get_entry(
+      catalog,
+      this.client_context,
+      type,
+      schemaName,
+      entryName,
+    );
   }
 
   /** @internal */
-  public assertCanOpenFiles() {
+  assertCanOpenFiles() {
     this.connection?.assertCanOpenFiles();
   }
 
   /** @internal */
-  public trackFileHandle(fileHandle: DuckDBFileHandle) {
+  trackFileHandle(fileHandle: DuckDBFileHandle) {
     this.connection?.trackFileHandle(fileHandle);
   }
 

@@ -11,6 +11,7 @@ export class DuckDBInstance {
   private readonly fileHandles = new WeakRefCollection<DuckDBFileHandle>();
   private closed = false;
 
+  /** @internal */
   constructor(db: duckdb.Database) {
     this.db = db;
   }
@@ -64,14 +65,14 @@ export class DuckDBInstance {
   }
 
   /** @internal */
-  public assertOpen() {
+  assertOpen() {
     if (this.closed) {
       throw new Error('Instance closed');
     }
   }
 
   /** @internal */
-  public trackFileHandle(fileHandle: DuckDBFileHandle) {
+  trackFileHandle(fileHandle: DuckDBFileHandle) {
     this.fileHandles.add(fileHandle);
   }
 

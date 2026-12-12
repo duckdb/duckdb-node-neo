@@ -23,9 +23,10 @@ import { DuckDBValue } from './values';
 export class DuckDBConnection {
   private readonly connection: duckdb.Connection;
   private readonly preparedStatements: DuckDBPreparedStatementWeakRefCollection;
-  private readonly instance: DuckDBInstance | undefined;
+  private readonly instance: DuckDBInstance;
   private disconnected = false;
-  constructor(connection: duckdb.Connection, instance?: DuckDBInstance) {
+  /** @internal */
+  constructor(connection: duckdb.Connection, instance: DuckDBInstance) {
     this.connection = connection;
     this.instance = instance;
     this.preparedStatements = new DuckDBPreparedStatementWeakRefCollection();
@@ -63,19 +64,19 @@ export class DuckDBConnection {
     );
   }
   /** @internal */
-  public assertConnected() {
+  assertConnected() {
     if (this.disconnected) {
       throw new Error('Connection disconnected');
     }
   }
   /** @internal */
-  public assertCanOpenFiles() {
+  assertCanOpenFiles() {
     this.assertConnected();
-    this.instance?.assertOpen();
+    this.instance.assertOpen();
   }
   /** @internal */
-  public trackFileHandle(fileHandle: DuckDBFileHandle) {
-    this.instance?.trackFileHandle(fileHandle);
+  trackFileHandle(fileHandle: DuckDBFileHandle) {
+    this.instance.trackFileHandle(fileHandle);
   }
   public interrupt() {
     duckdb.interrupt(this.connection);
