@@ -2,8 +2,8 @@ import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { expect, suite, test } from 'vitest';
 
-// Without the guard, connect racing close can crash the process, so the
-// scenario runs in a child process, which checks the error itself.
+// Without the guards these scenarios can crash the process, so they run in a
+// child process, which checks each error itself.
 
 const fixturePath = fileURLToPath(
   new URL('./fixtures/lifetimeGuards.cjs', import.meta.url),
@@ -45,6 +45,12 @@ async function expectSurvives(scenario: string) {
 }
 
 suite('lifetime guards', () => {
+  test('a client context throws once its connection disconnects', async () => {
+    await expectSurvives('connection_context_disconnected');
+  }, testTimeoutMs);
+  test('a file system throws once its database closes or its connection disconnects', async () => {
+    await expectSurvives('file_system_closed_then_disconnected');
+  }, testTimeoutMs);
   test('closing while a connect is in flight fails the connect', async () => {
     await expectSurvives('connect_during_close');
   }, testTimeoutMs);

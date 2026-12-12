@@ -124,8 +124,11 @@ inline const std::shared_ptr<duckdb_client_context_holder> &GetClientContextHold
   return GetSharedHolderFromExternal<duckdb_client_context_holder>(env, ClientContextTypeTag, value, "Invalid client context argument");
 }
 
+// Throws once the client context's connection is disconnected.
+inline const std::shared_ptr<duckdb_client_context_holder> &GetConnectedClientContextHolderFromExternal(Napi::Env env, Napi::Value value);
+
 inline duckdb_client_context GetClientContextFromExternal(Napi::Env env, Napi::Value value) {
-  return GetClientContextHolderFromExternal(env, value)->client_context;
+  return GetConnectedClientContextHolderFromExternal(env, value)->client_context;
 }
 
 inline void FinalizeConfig(Napi::BasicEnv, duckdb_config config) {
@@ -214,6 +217,15 @@ inline Napi::External<std::shared_ptr<duckdb_connection_holder>> CreateExternalF
 ) {
   return CreateExternalForSharedHolder(env, ConnectionTypeTag, std::shared_ptr<duckdb_connection_holder>(
     new duckdb_connection_holder { connection, std::move(database_holder) }));
+}
+
+inline const std::shared_ptr<duckdb_client_context_holder> &GetConnectedClientContextHolderFromExternal(Napi::Env env, Napi::Value value) {
+  auto &client_context_holder = GetClientContextHolderFromExternal(env, value);
+  auto &connection_holder = client_context_holder->connection_holder;
+  if (connection_holder && !connection_holder->connection) {
+    throw Napi::Error::New(env, "Connection disconnected");
+  }
+  return client_context_holder;
 }
 
 inline const std::shared_ptr<duckdb_connection_holder> &GetConnectionHolderFromExternal(Napi::Env env, Napi::Value value) {

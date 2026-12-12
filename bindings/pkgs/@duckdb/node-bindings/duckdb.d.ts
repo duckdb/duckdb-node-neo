@@ -296,6 +296,11 @@ export interface CatalogEntry {
   __duckdb_type: 'duckdb_catalog_entry';
 }
 
+/**
+ * Calls taking a client context throw "Connection disconnected" once its connection
+ * is disconnected. A client context from a function callback has no connection, so
+ * it is unchecked; use it only during the callback.
+ */
 export interface ClientContext {
   __duckdb_type: 'duckdb_client_context';
 }
@@ -372,9 +377,9 @@ export interface FileOpenOptions {
 }
 
 /**
- * Belongs to the connection of the client context it came from. Use after that
- * connection is disconnected can read freed memory; retaining this handle does not
- * extend its lifetime.
+ * file_system_open_sync throws "Connection disconnected" once the connection of its
+ * client context is disconnected, and "Instance closed" once its database is
+ * closed. Unchecked if its client context is (see ClientContext).
  */
 export interface FileSystem {
   __duckdb_type: 'duckdb_file_system';

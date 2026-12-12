@@ -2120,7 +2120,7 @@ private:
   // function client_context_get_file_system(context: ClientContext): FileSystem
   Napi::Value client_context_get_file_system(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto client_context_holder = GetClientContextHolderFromExternal(env, info[0]);
+    auto client_context_holder = GetConnectedClientContextHolderFromExternal(env, info[0]);
     auto file_system = duckdb_client_context_get_file_system(client_context_holder->client_context);
     if (!file_system) {
       throw Napi::Error::New(env, "Failed to get file system");
@@ -2140,9 +2140,14 @@ private:
     auto env = info.Env();
     auto file_system_holder = GetFileSystemHolderFromExternal(env, info[0]);
     auto file_system = file_system_holder->file_system;
-    auto database_holder_ptr = GetDatabaseHolderOfFileSystem(file_system_holder);
-    if (database_holder_ptr && database_holder_ptr->closed) {
-      throw Napi::Error::New(env, "Failed to open file: instance closed");
+    auto &connection_holder = file_system_holder->client_context_holder->connection_holder;
+    if (connection_holder) {
+      if (!connection_holder->connection) {
+        throw Napi::Error::New(env, "Connection disconnected");
+      }
+      if (connection_holder->database_holder->closed) {
+        throw Napi::Error::New(env, "Instance closed");
+      }
     }
     std::string path = info[1].As<Napi::String>();
     if (path.find('\0') != std::string::npos) {

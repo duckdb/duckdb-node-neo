@@ -352,7 +352,7 @@ suite('file system', () => {
           path.join(dir, 'after_close.txt'),
           createOptions(duckdb.FileFlag.WRITE, duckdb.FileFlag.CREATE),
         ),
-      ).toThrow('Failed to open file: instance closed');
+      ).toThrow('Instance closed');
     } finally {
       duckdb.disconnect_sync(connection);
     }
