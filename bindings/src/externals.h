@@ -30,8 +30,8 @@ Napi::External<T> CreateExternalWithoutFinalizer(Napi::Env env, const napi_type_
 // N-API calls and is safe during env teardown and on any thread.
 //
 // The chain is file handle -> file system -> client context -> connection ->
-// database. Explicitly closing or disconnecting a parent is unaffected: it
-// still takes effect at once.
+// database. Explicitly closing or disconnecting a parent still takes effect at
+// once, and closing a database also closes its open file handles first.
 
 template<typename T>
 inline void FinalizeSharedHolder(Napi::BasicEnv, std::shared_ptr<T> *shared_holder_ptr) {

@@ -357,4 +357,50 @@ suite('file system', () => {
       duckdb.disconnect_sync(connection);
     }
   });
+
+  test('a handle opened through a callback client context is not closed with its database', async () => {
+    const file_path = path.join(dir, 'callback_context.txt');
+    fs.writeFileSync(file_path, 'contents');
+    const db = await duckdb.open();
+    const connection = await duckdb.connect(db);
+    try {
+      let reader: duckdb.FileHandle | undefined;
+      const table_function = duckdb.create_table_function();
+      duckdb.table_function_set_name(table_function, 'open_file');
+      duckdb.table_function_set_bind(table_function, (info) => {
+        const client_context = duckdb.table_function_get_client_context(info);
+        reader = duckdb.file_system_open_sync(
+          duckdb.client_context_get_file_system(client_context),
+          file_path,
+          createOptions(duckdb.FileFlag.READ),
+        );
+        duckdb.bind_add_result_column(
+          info,
+          'a',
+          duckdb.create_logical_type(duckdb.Type.VARCHAR),
+        );
+      });
+      duckdb.table_function_set_init(table_function, () => {});
+      duckdb.table_function_set_function(table_function, (_info, output) => {
+        duckdb.data_chunk_set_size(output, 0);
+      });
+      duckdb.register_table_function(connection, table_function);
+      duckdb.destroy_table_function_sync(table_function);
+      await duckdb.query(connection, 'select * from open_file()');
+      if (!reader) {
+        throw new Error('bind did not open the file');
+      }
+
+      // The connection keeps the database instance alive, so the handle is
+      // still safe to use here.
+      duckdb.close_sync(db);
+      const buffer = new Uint8Array(8);
+      expect(duckdb.file_handle_read_sync(reader, buffer)).toBe(8);
+      expect(decoder.decode(buffer)).toBe('contents');
+      duckdb.file_handle_close_sync(reader);
+    } finally {
+      duckdb.disconnect_sync(connection);
+      duckdb.close_sync(db);
+    }
+  });
 });
