@@ -1486,13 +1486,16 @@ private:
   // function connection_get_client_context(connection: Connection): ClientContext
   Napi::Value connection_get_client_context(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto connection = GetConnectionFromExternal(env, info[0]);
-    duckdb_client_context client_context;
-    duckdb_connection_get_client_context(connection, &client_context);
+    auto connection_holder = GetConnectionHolderFromExternal(env, info[0]);
+    if (!connection_holder->connection) {
+      throw Napi::Error::New(env, "Failed to get client context: connection disconnected");
+    }
+    duckdb_client_context client_context = nullptr;
+    duckdb_connection_get_client_context(connection_holder->connection, &client_context);
     if (!client_context) {
       throw Napi::Error::New(env, "Failed to get client context");
     }
-    return CreateExternalForClientContext(env, client_context);
+    return CreateExternalForClientContext(env, client_context, connection_holder);
   }
 
   // DUCKDB_C_API void duckdb_connection_get_arrow_options(duckdb_connection connection, duckdb_arrow_options *out_arrow_options);
@@ -2027,8 +2030,13 @@ private:
   Napi::Value close_sync(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto database_holder_ptr = GetDatabaseHolderFromExternal(env, info[0]);
+    // Open file handles must not outlive the database, so close them first.
+    auto error_data = CloseFileHandlesOfDatabase(database_holder_ptr.get());
     // duckdb_close is a no-op if already closed
     duckdb_close(&database_holder_ptr->database);
+    if (error_data) {
+      ThrowErrorData(env, error_data, "Failed to close file");
+    }
     return env.Undefined();
   }
 
@@ -2112,12 +2120,12 @@ private:
   // function client_context_get_file_system(context: ClientContext): FileSystem
   Napi::Value client_context_get_file_system(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto context = GetClientContextFromExternal(env, info[0]);
-    auto file_system = duckdb_client_context_get_file_system(context);
+    auto client_context_holder = GetClientContextHolderFromExternal(env, info[0]);
+    auto file_system = duckdb_client_context_get_file_system(client_context_holder->client_context);
     if (!file_system) {
       throw Napi::Error::New(env, "Failed to get file system");
     }
-    return CreateExternalForFileSystem(env, file_system);
+    return CreateExternalForFileSystem(env, file_system, client_context_holder);
   }
 
   // DUCKDB_C_API void duckdb_destroy_file_system(duckdb_file_system *file_system);
@@ -2130,17 +2138,22 @@ private:
   // function file_system_open_sync(file_system: FileSystem, path: string, options: FileOpenOptions): FileHandle
   Napi::Value file_system_open_sync(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto file_system = GetFileSystemFromExternal(env, info[0]);
+    auto file_system_holder = GetFileSystemHolderFromExternal(env, info[0]);
+    auto file_system = file_system_holder->file_system;
+    auto database_holder_ptr = GetDatabaseHolderOfFileSystem(file_system_holder);
+    if (database_holder_ptr && !database_holder_ptr->database) {
+      throw Napi::Error::New(env, "Failed to open file: instance closed");
+    }
     std::string path = info[1].As<Napi::String>();
     if (path.find('\0') != std::string::npos) {
       throw Napi::Error::New(env, "File path must not contain null bytes");
     }
     auto options = GetFileOpenOptionsFromExternal(env, info[2]);
-    duckdb_file_handle file_handle;
+    duckdb_file_handle file_handle = nullptr;
     if (duckdb_file_system_open(file_system, path.c_str(), options, &file_handle)) {
       ThrowErrorData(env, duckdb_file_system_error_data(file_system), "Failed to open file");
     }
-    return CreateExternalForFileHandle(env, file_handle);
+    return CreateExternalForFileHandle(env, file_handle, file_system_holder);
   }
 
   // DUCKDB_C_API duckdb_file_open_options duckdb_create_file_open_options(void);
@@ -2710,7 +2723,10 @@ private:
   Napi::Value pending_prepared(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto prepared_statement = GetPreparedStatementFromExternal(env, info[0]);
-    duckdb_pending_result pending_result;
+    if (!prepared_statement) {
+      throw Napi::Error::New(env, "Failed to create pending result: prepared statement destroyed");
+    }
+    duckdb_pending_result pending_result = nullptr;
     if (duckdb_pending_prepared(prepared_statement, &pending_result)) {
       std::string error = duckdb_pending_error(pending_result);
       duckdb_destroy_pending(&pending_result);
@@ -3310,7 +3326,10 @@ private:
   Napi::Value pending_prepared_streaming(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto prepared_statement = GetPreparedStatementFromExternal(env, info[0]);
-    duckdb_pending_result pending_result;
+    if (!prepared_statement) {
+      throw Napi::Error::New(env, "Failed to create pending result: prepared statement destroyed");
+    }
+    duckdb_pending_result pending_result = nullptr;
     if (duckdb_pending_prepared_streaming(prepared_statement, &pending_result)) {
       std::string error = duckdb_pending_error(pending_result);
       duckdb_destroy_pending(&pending_result);
@@ -3735,7 +3754,7 @@ private:
   Napi::Value scalar_function_get_client_context(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto bind_info = GetScalarFunctionBindInfoFromExternal(env, info[0]);
-    duckdb_client_context client_context;
+    duckdb_client_context client_context = nullptr;
     duckdb_scalar_function_get_client_context(bind_info, &client_context);
     if (!client_context) {
       throw Napi::Error::New(env, "Failed to get client context");
@@ -3822,7 +3841,7 @@ private:
   Napi::Value scalar_function_init_get_client_context(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto init_info = GetScalarFunctionInitInfoFromExternal(env, info[0]);
-    duckdb_client_context client_context;
+    duckdb_client_context client_context = nullptr;
     duckdb_scalar_function_init_get_client_context(init_info, &client_context);
     if (!client_context) {
       throw Napi::Error::New(env, "Failed to get client context");
@@ -4027,7 +4046,7 @@ private:
   Napi::Value table_function_get_client_context(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto bind_info = GetTableFunctionBindInfoFromExternal(env, info[0]);
-    duckdb_client_context client_context;
+    duckdb_client_context client_context = nullptr;
     duckdb_table_function_get_client_context(bind_info, &client_context);
     if (!client_context) {
       throw Napi::Error::New(env, "Failed to get client context");

@@ -159,8 +159,8 @@ public:
 
   ConnectWorker(Napi::Env env, Napi::Value databaseValue)
     : PromiseWorker(env),
-    database_(GetDatabaseFromExternal(env, databaseValue)),
-    databaseValueRef_(MakeValueRef(databaseValue))
+    database_holder_(GetDatabaseHolderFromExternal(env, databaseValue)),
+    database_(database_holder_->database)
   {
   }
 
@@ -177,13 +177,13 @@ protected:
   }
 
   Napi::Value Result() override {
-    return CreateExternalForConnection(Env(), connection_);
+    return CreateExternalForConnection(Env(), connection_, database_holder_);
   }
 
 private:
 
+  std::shared_ptr<duckdb_database_holder> database_holder_;
   duckdb_database database_;
-  Napi::Reference<Napi::Value> databaseValueRef_;
   duckdb_connection connection_ = nullptr;
 
 };
