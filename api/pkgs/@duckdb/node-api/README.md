@@ -340,9 +340,9 @@ collected can't report a failure.
 
 Every class with a `closeSync`, `disconnectSync`, or `destroySync` method
 implements `Symbol.dispose`: instances, connections, prepared statements,
-results, result readers, pending results, appenders, and scalar and table
-functions. A `using` declaration closes the object on every way out of the
-scope, including a thrown error:
+results, result readers, pending results, appenders, file handles, and
+scalar and table functions. A `using` declaration closes the object on
+every way out of the scope, including a thrown error:
 
 ```ts
 {
@@ -1329,6 +1329,42 @@ under another name; it keeps its type. Registering a name that is already
 an option throws. A built-in setting's name is accepted, but then `SET`
 changes the built-in setting while reads return the new option, so pick a
 name no setting has.
+
+### File System
+
+```ts
+import { FileFlag } from '@duckdb/node-api';
+
+const fileSystem = connection.fileSystem;
+{
+  using writer = fileSystem.openSync('notes.txt', [
+    FileFlag.WRITE,
+    FileFlag.CREATE,
+  ]);
+  writer.writeSync(new TextEncoder().encode('hello'));
+  writer.syncSync();
+}
+{
+  using reader = fileSystem.openSync('notes.txt', [FileFlag.READ]);
+  const buffer = new Uint8Array(reader.size);
+  reader.readSync(buffer);
+  const text = new TextDecoder().decode(buffer);
+  // 'hello'
+}
+```
+
+This is DuckDB's file system, so paths go through the same layer as SQL
+file access, including any file systems added by extensions. The flags
+must include `READ`, `WRITE`, or both; add `CREATE` to create a missing
+file, with `CREATE_NEW` to fail if it exists, or `APPEND` to write at the
+end. Reads and writes start at `position`, which `seek` moves. `readSync`
+returns the number of bytes read, 0 at the end of the file.
+
+A file system is valid only while its connection is open. A file handle
+stays usable after that connection disconnects, but must be closed before
+its instance closes; using it afterwards can crash the process. Declare it
+with `using`, or call `closeSync()`. In a registered function's callback,
+use `clientContext.fileSystem`.
 
 ### Extract Statements
 
