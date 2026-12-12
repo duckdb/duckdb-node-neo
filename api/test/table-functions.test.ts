@@ -135,6 +135,7 @@ describe('table functions', () => {
           bindFunction: (info) => {
             seen.push(`bind:${(info.extraInfo as { token: string }).token}`);
             expect(info.clientContext.connectionId).toBeGreaterThan(0n);
+            expect(info.getClientContext()).toBe(info.clientContext);
             info.addResultColumn('my_column', VARCHAR);
             info.setBindData({ token: 'bind_data' });
           },

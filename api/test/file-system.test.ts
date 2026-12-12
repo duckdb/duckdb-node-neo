@@ -288,7 +288,7 @@ suite('file system', () => {
     }
   });
 
-  test('callback client contexts and file systems are not cached', async () => {
+  test('callback client contexts are cached per callback only', async () => {
     await withConnection(async (connection) => {
       const contexts: DuckDBClientContext[] = [];
       const fileSystems: DuckDBFileSystem[] = [];
@@ -297,9 +297,10 @@ suite('file system', () => {
           name: 'collect_contexts',
           bindFunction: (info) => {
             const context = info.clientContext;
+            expect(info.clientContext).toBe(context);
             contexts.push(context);
             const fileSystem = context.fileSystem;
-            expect(context.fileSystem).toBe(fileSystem);
+            expect(info.clientContext.fileSystem).toBe(fileSystem);
             fileSystems.push(fileSystem);
             info.addResultColumn('x', VARCHAR);
           },

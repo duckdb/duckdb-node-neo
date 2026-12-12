@@ -6,16 +6,19 @@ import { DuckDBValue } from './values';
 
 export class DuckDBTableFunctionBindInfo {
   private readonly bind_info: duckdb.TableFunctionBindInfo;
+  private cachedClientContext: DuckDBClientContext | undefined;
   constructor(bind_info: duckdb.TableFunctionBindInfo) {
     this.bind_info = bind_info;
   }
   public get clientContext(): DuckDBClientContext {
     return this.getClientContext();
   }
+  /** Returns the same object on every call. */
   public getClientContext(): DuckDBClientContext {
-    return new DuckDBClientContext(
+    this.cachedClientContext ??= new DuckDBClientContext(
       duckdb.table_function_get_client_context(this.bind_info),
     );
+    return this.cachedClientContext;
   }
   public get extraInfo(): object | undefined {
     return this.getExtraInfo();

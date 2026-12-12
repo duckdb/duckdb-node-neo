@@ -101,6 +101,8 @@ describe('scalar functions', () => {
           name: 'my_func',
           bindFunction: (info) => {
             const { extraInfo, clientContext } = info;
+            assert.strictEqual(info.clientContext, clientContext);
+            assert.strictEqual(info.getClientContext(), clientContext);
             info.setBindData({
               'my_bind_data_key': 'my_bind_data_value',
               'extra_info': extraInfo,
@@ -154,6 +156,7 @@ describe('scalar functions', () => {
             assert.strictEqual(info.extraInfo, extraInfo);
             assert.strictEqual(info.bindData, bindData);
             assert.isAbove(info.clientContext.connectionId, 0);
+            assert.strictEqual(info.getClientContext(), info.clientContext);
             info.setState({ next: extraInfo.start });
           },
           mainFunction: (info, input, output) => {
