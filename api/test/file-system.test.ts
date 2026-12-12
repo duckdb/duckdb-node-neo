@@ -274,9 +274,11 @@ suite('file system', () => {
               FileFlag.READ,
             ]);
             const buffer = new Uint8Array(reader.size);
-            reader.readSync(buffer);
+            const bytesRead = reader.readSync(buffer);
             info.addResultColumn('content', VARCHAR);
-            info.setBindData({ content: decoder.decode(buffer) });
+            info.setBindData({
+              content: decoder.decode(buffer.subarray(0, bytesRead)),
+            });
           },
           initFunction: (info) => {
             info.setInitData({ done: false });

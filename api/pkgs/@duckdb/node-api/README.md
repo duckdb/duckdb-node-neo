@@ -1347,8 +1347,8 @@ const fileSystem = connection.fileSystem;
 {
   using reader = fileSystem.openSync('notes.txt', [FileFlag.READ]);
   const buffer = new Uint8Array(reader.size);
-  reader.readSync(buffer);
-  const text = new TextDecoder().decode(buffer);
+  const bytesRead = reader.readSync(buffer);
+  const text = new TextDecoder().decode(buffer.subarray(0, bytesRead));
   // 'hello'
 }
 ```
@@ -1358,7 +1358,8 @@ file access, including any file systems added by extensions. The flags
 must include `READ`, `WRITE`, or both; add `CREATE` to create a missing
 file, with `CREATE_NEW` to fail if it exists, or `APPEND` to write at the
 end. Reads and writes start at `position`, which `seek` moves. `readSync`
-returns the number of bytes read, 0 at the end of the file.
+returns the number of bytes read, which can be fewer than asked for, and 0
+at the end of the file.
 
 A file system is valid only while its connection is open. A file handle
 stays usable after that connection disconnects, but must be closed before

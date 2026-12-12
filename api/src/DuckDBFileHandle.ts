@@ -15,7 +15,8 @@ export class DuckDBFileHandle {
 
   /**
    * Reads up to `buffer.byteLength` bytes into `buffer`, from the current
-   * position. Returns the number of bytes read: 0 at the end of the file.
+   * position. Returns the number of bytes read, which can be fewer than
+   * asked for: 0 at the end of the file.
    */
   public readSync(buffer: Uint8Array): number {
     return duckdb.file_handle_read_sync(this.file_handle, buffer);
