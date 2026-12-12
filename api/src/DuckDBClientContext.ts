@@ -10,6 +10,7 @@ import { readValue } from './readValue';
 export class DuckDBClientContext {
   private readonly client_context: duckdb.ClientContext;
   private readonly connection: DuckDBConnection | undefined;
+  private cachedFileSystem: DuckDBFileSystem | undefined;
 
   /**
    * A context from a connection keeps the connection reachable, and its
@@ -63,12 +64,17 @@ export class DuckDBClientContext {
   public get fileSystem(): DuckDBFileSystem {
     return this.getFileSystem();
   }
-  /** DuckDB's file system, as seen by this context's connection. */
+  /**
+   * DuckDB's file system, as seen by this context's connection. Returns the
+   * same object on every call.
+   */
   public getFileSystem(): DuckDBFileSystem {
-    return new DuckDBFileSystem(
-      duckdb.client_context_get_file_system(this.checkedClientContext()),
+    const clientContext = this.checkedClientContext();
+    this.cachedFileSystem ??= new DuckDBFileSystem(
+      duckdb.client_context_get_file_system(clientContext),
       this,
     );
+    return this.cachedFileSystem;
   }
 
   /** @internal */

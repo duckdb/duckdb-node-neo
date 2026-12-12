@@ -59,4 +59,38 @@ describe('connection', () => {
       assert.isDefined(clientContext.connectionId);
     });
   });
+  test('client context is the same object on every access', async () => {
+    await withConnection(async (connection) => {
+      const clientContext = connection.clientContext;
+      assert.strictEqual(connection.clientContext, clientContext);
+      assert.strictEqual(connection.getClientContext(), clientContext);
+    });
+  });
+  test('client context throws after disconnect, even once cached', async () => {
+    const instance = await DuckDBInstance.create();
+    try {
+      const connection = await instance.connect();
+      connection.getClientContext();
+      connection.disconnectSync();
+      assert.throws(
+        () => connection.getClientContext(),
+        'Connection disconnected',
+      );
+    } finally {
+      instance.closeSync();
+    }
+  });
+  test('connections have distinct client contexts', async () => {
+    const instance = await DuckDBInstance.create();
+    try {
+      using connection1 = await instance.connect();
+      using connection2 = await instance.connect();
+      assert.notStrictEqual(
+        connection1.clientContext,
+        connection2.clientContext,
+      );
+    } finally {
+      instance.closeSync();
+    }
+  });
 });

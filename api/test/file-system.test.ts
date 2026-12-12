@@ -3,6 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, suite, test } from 'vitest';
 import {
+  DuckDBClientContext,
+  DuckDBFileSystem,
   DuckDBInstance,
   DuckDBTableFunction,
   FileFlag,
@@ -257,6 +259,70 @@ suite('file system', () => {
     } finally {
       instance.closeSync();
     }
+  });
+
+  test('file system is the same object on every access', async () => {
+    await withConnection(async (connection) => {
+      const fileSystem = connection.fileSystem;
+      expect(connection.fileSystem).toBe(fileSystem);
+      expect(connection.getFileSystem()).toBe(fileSystem);
+      expect(connection.clientContext.fileSystem).toBe(fileSystem);
+      expect(connection.clientContext.getFileSystem()).toBe(fileSystem);
+    });
+  });
+
+  test('a cached file system still throws once the connection disconnects', async () => {
+    const instance = await DuckDBInstance.create();
+    try {
+      const connection = await instance.connect();
+      const context = connection.clientContext;
+      const fileSystem = context.fileSystem;
+      connection.disconnectSync();
+      expect(() => context.fileSystem).toThrow('Connection disconnected');
+      expect(() => connection.fileSystem).toThrow('Connection disconnected');
+      expect(() =>
+        fileSystem.openSync(path.join(dir, 'any.txt'), [FileFlag.READ]),
+      ).toThrow('Connection disconnected');
+    } finally {
+      instance.closeSync();
+    }
+  });
+
+  test('callback client contexts and file systems are not cached', async () => {
+    await withConnection(async (connection) => {
+      const contexts: DuckDBClientContext[] = [];
+      const fileSystems: DuckDBFileSystem[] = [];
+      connection.registerTableFunction(
+        DuckDBTableFunction.create({
+          name: 'collect_contexts',
+          bindFunction: (info) => {
+            const context = info.clientContext;
+            contexts.push(context);
+            const fileSystem = context.fileSystem;
+            expect(context.fileSystem).toBe(fileSystem);
+            fileSystems.push(fileSystem);
+            info.addResultColumn('x', VARCHAR);
+          },
+          initFunction: () => {},
+          mainFunction: (_info, output) => {
+            output.rowCount = 0;
+          },
+        }),
+      );
+
+      await connection.run('SELECT * FROM collect_contexts()');
+      await connection.run('SELECT * FROM collect_contexts()');
+
+      expect(contexts).toHaveLength(2);
+      expect(contexts[0]).not.toBe(contexts[1]);
+      expect(fileSystems[0]).not.toBe(fileSystems[1]);
+      for (const context of contexts) {
+        expect(context).not.toBe(connection.clientContext);
+      }
+      for (const fileSystem of fileSystems) {
+        expect(fileSystem).not.toBe(connection.fileSystem);
+      }
+    });
   });
 
   test('opening throws once the connection disconnects', async () => {
