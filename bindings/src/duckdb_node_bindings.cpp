@@ -1486,16 +1486,16 @@ private:
   // function connection_get_client_context(connection: Connection): ClientContext
   Napi::Value connection_get_client_context(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto connection = GetConnectionFromExternal(env, info[0]);
-    if (!connection) {
+    auto connection_holder = GetConnectionHolderFromExternal(env, info[0]);
+    if (!connection_holder->connection) {
       throw Napi::Error::New(env, "Failed to get client context: connection disconnected");
     }
     duckdb_client_context client_context = nullptr;
-    duckdb_connection_get_client_context(connection, &client_context);
+    duckdb_connection_get_client_context(connection_holder->connection, &client_context);
     if (!client_context) {
       throw Napi::Error::New(env, "Failed to get client context");
     }
-    return CreateExternalForClientContext(env, client_context);
+    return CreateExternalForClientContext(env, client_context, connection_holder);
   }
 
   // DUCKDB_C_API void duckdb_connection_get_arrow_options(duckdb_connection connection, duckdb_arrow_options *out_arrow_options);
@@ -2115,12 +2115,12 @@ private:
   // function client_context_get_file_system(context: ClientContext): FileSystem
   Napi::Value client_context_get_file_system(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto context = GetClientContextFromExternal(env, info[0]);
-    auto file_system = duckdb_client_context_get_file_system(context);
+    auto client_context_holder = GetClientContextHolderFromExternal(env, info[0]);
+    auto file_system = duckdb_client_context_get_file_system(client_context_holder->client_context);
     if (!file_system) {
       throw Napi::Error::New(env, "Failed to get file system");
     }
-    return CreateExternalForFileSystem(env, file_system);
+    return CreateExternalForFileSystem(env, file_system, client_context_holder);
   }
 
   // DUCKDB_C_API void duckdb_destroy_file_system(duckdb_file_system *file_system);
@@ -2133,7 +2133,8 @@ private:
   // function file_system_open_sync(file_system: FileSystem, path: string, options: FileOpenOptions): FileHandle
   Napi::Value file_system_open_sync(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto file_system = GetFileSystemFromExternal(env, info[0]);
+    auto file_system_holder = GetFileSystemHolderFromExternal(env, info[0]);
+    auto file_system = file_system_holder->file_system;
     std::string path = info[1].As<Napi::String>();
     if (path.find('\0') != std::string::npos) {
       throw Napi::Error::New(env, "File path must not contain null bytes");
@@ -2143,7 +2144,7 @@ private:
     if (duckdb_file_system_open(file_system, path.c_str(), options, &file_handle)) {
       ThrowErrorData(env, duckdb_file_system_error_data(file_system), "Failed to open file");
     }
-    return CreateExternalForFileHandle(env, file_handle);
+    return CreateExternalForFileHandle(env, file_handle, file_system_holder);
   }
 
   // DUCKDB_C_API duckdb_file_open_options duckdb_create_file_open_options(void);

@@ -358,9 +358,9 @@ export interface ExtractedStatements {
 }
 
 /**
- * Usable while the database is open, even after the connection it was opened through
- * is disconnected. Must be closed with file_handle_close_sync before its database is
- * closed: the handle does not keep the database alive, so using, closing or collecting
+ * Keeps the connection and database it was opened through from being collected, and
+ * stays usable if the connection is disconnected or the database closed. If both are,
+ * it must be closed with file_handle_close_sync first: using, closing or collecting
  * it afterwards can crash the process.
  */
 export interface FileHandle {

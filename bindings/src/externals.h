@@ -3,6 +3,7 @@
 #include "napi_setup.h"
 #include "duckdb.h"
 #include "type_tags.h"
+#include <memory>
 
 // Externals
 
@@ -20,6 +21,27 @@ Napi::External<T> CreateExternalWithoutFinalizer(Napi::Env env, const napi_type_
   return external;
 }
 
+// Some holders are owned by their external and also by the holders of the
+// objects derived from them, so that a parent outlives its children even when
+// all of their externals are collected together, and in whatever order their
+// finalizers run. The external owns one shared_ptr; each child holder owns
+// another. The finalizer only drops the external's shared_ptr, so it makes no
+// N-API calls and is safe during env teardown and on any thread.
+//
+// The chain is file handle -> file system -> client context -> connection ->
+// database. Explicitly closing or disconnecting a parent is unaffected: it
+// still takes effect at once.
+
+template<typename T>
+inline void FinalizeSharedHolder(Napi::BasicEnv, std::shared_ptr<T> *shared_holder_ptr) {
+  delete shared_holder_ptr;
+}
+
+template<typename T>
+Napi::External<std::shared_ptr<T>> CreateExternalForSharedHolder(Napi::Env env, const napi_type_tag &type_tag, std::shared_ptr<T> holder) {
+  return CreateExternal<std::shared_ptr<T>>(env, type_tag, new std::shared_ptr<T>(std::move(holder)), FinalizeSharedHolder<T>);
+}
+
 template<typename T>
 T* GetDataFromExternal(Napi::Env env, const napi_type_tag &type_tag, Napi::Value value, const char *error_message) {
   auto external = value.As<Napi::External<T>>();
@@ -27,6 +49,11 @@ T* GetDataFromExternal(Napi::Env env, const napi_type_tag &type_tag, Napi::Value
     throw Napi::Error::New(env, error_message);
   }
   return external.Data();
+}
+
+template<typename T>
+const std::shared_ptr<T> &GetSharedHolderFromExternal(Napi::Env env, const napi_type_tag &type_tag, Napi::Value value, const char *error_message) {
+  return *GetDataFromExternal<std::shared_ptr<T>>(env, type_tag, value, error_message);
 }
 
 inline void FinalizeAppender(Napi::BasicEnv, duckdb_appender appender) {
@@ -68,16 +95,34 @@ inline duckdb_catalog_entry GetCatalogEntryFromExternal(Napi::Env env, Napi::Val
   return GetDataFromExternal<_duckdb_catalog_entry>(env, CatalogEntryTypeTag, value, "Invalid catalog entry argument");
 }
 
-inline void FinalizeClientContext(Napi::BasicEnv, duckdb_client_context client_context) {
-  duckdb_destroy_client_context(&client_context);
+struct duckdb_connection_holder;
+
+struct duckdb_client_context_holder {
+  duckdb_client_context client_context;
+  // Null for a client context from a function callback, which has no connection
+  // external to hold.
+  std::shared_ptr<duckdb_connection_holder> connection_holder;
+
+  ~duckdb_client_context_holder() {
+    duckdb_destroy_client_context(&client_context);
+  }
+};
+
+inline Napi::External<std::shared_ptr<duckdb_client_context_holder>> CreateExternalForClientContext(
+  Napi::Env env,
+  duckdb_client_context client_context,
+  std::shared_ptr<duckdb_connection_holder> connection_holder = nullptr
+) {
+  return CreateExternalForSharedHolder(env, ClientContextTypeTag, std::shared_ptr<duckdb_client_context_holder>(
+    new duckdb_client_context_holder { client_context, std::move(connection_holder) }));
 }
 
-inline Napi::External<_duckdb_client_context> CreateExternalForClientContext(Napi::Env env, duckdb_client_context client_context) {
-  return CreateExternal<_duckdb_client_context>(env, ClientContextTypeTag, client_context, FinalizeClientContext);
+inline const std::shared_ptr<duckdb_client_context_holder> &GetClientContextHolderFromExternal(Napi::Env env, Napi::Value value) {
+  return GetSharedHolderFromExternal<duckdb_client_context_holder>(env, ClientContextTypeTag, value, "Invalid client context argument");
 }
 
 inline duckdb_client_context GetClientContextFromExternal(Napi::Env env, Napi::Value value) {
-  return GetDataFromExternal<_duckdb_client_context>(env, ClientContextTypeTag, value, "Invalid client context argument");
+  return GetClientContextHolderFromExternal(env, value)->client_context;
 }
 
 inline void FinalizeConfig(Napi::BasicEnv, duckdb_config config) {
@@ -109,56 +154,53 @@ inline duckdb_config_option GetConfigOptionFromExternal(Napi::Env env, Napi::Val
   return GetDataFromExternal<_duckdb_config_option>(env, ConfigOptionTypeTag, value, "Invalid config option argument");
 }
 
-typedef struct {
+struct duckdb_database_holder {
+  // Null once closed.
+  duckdb_database database;
+
+  ~duckdb_database_holder() {
+    // duckdb_close is a no-op if already closed
+    duckdb_close(&database);
+  }
+};
+
+struct duckdb_connection_holder {
+  // Null once disconnected.
   duckdb_connection connection;
-} duckdb_connection_holder;
+  // Kept after an explicit disconnect, because the connection's children can
+  // still depend on its database.
+  std::shared_ptr<duckdb_database_holder> database_holder;
 
-inline duckdb_connection_holder *CreateConnectionHolder(duckdb_connection connection) {
-  auto connection_holder_ptr = reinterpret_cast<duckdb_connection_holder*>(duckdb_malloc(sizeof(duckdb_connection_holder)));
-  connection_holder_ptr->connection = connection;
-  return connection_holder_ptr;
+  ~duckdb_connection_holder() {
+    // duckdb_disconnect is a no-op if already disconnected
+    duckdb_disconnect(&connection);
+  }
+};
+
+inline Napi::External<std::shared_ptr<duckdb_connection_holder>> CreateExternalForConnection(
+  Napi::Env env,
+  duckdb_connection connection,
+  std::shared_ptr<duckdb_database_holder> database_holder
+) {
+  return CreateExternalForSharedHolder(env, ConnectionTypeTag, std::shared_ptr<duckdb_connection_holder>(
+    new duckdb_connection_holder { connection, std::move(database_holder) }));
 }
 
-inline void FinalizeConnectionHolder(Napi::BasicEnv, duckdb_connection_holder *connection_holder_ptr) {
-  // duckdb_disconnect is a no-op if already disconnected
-  duckdb_disconnect(&connection_holder_ptr->connection);
-  duckdb_free(connection_holder_ptr);
-}
-
-inline Napi::External<duckdb_connection_holder> CreateExternalForConnection(Napi::Env env, duckdb_connection connection) {
-  return CreateExternal<duckdb_connection_holder>(env, ConnectionTypeTag, CreateConnectionHolder(connection), FinalizeConnectionHolder);
-}
-
-inline duckdb_connection_holder *GetConnectionHolderFromExternal(Napi::Env env, Napi::Value value) {
-  return GetDataFromExternal<duckdb_connection_holder>(env, ConnectionTypeTag, value, "Invalid connection argument");
+inline const std::shared_ptr<duckdb_connection_holder> &GetConnectionHolderFromExternal(Napi::Env env, Napi::Value value) {
+  return GetSharedHolderFromExternal<duckdb_connection_holder>(env, ConnectionTypeTag, value, "Invalid connection argument");
 }
 
 inline duckdb_connection GetConnectionFromExternal(Napi::Env env, Napi::Value value) {
   return GetConnectionHolderFromExternal(env, value)->connection;
 }
 
-typedef struct {
-  duckdb_database database;
-} duckdb_database_holder;
-
-inline duckdb_database_holder *CreateDatabaseHolder(duckdb_database database) {
-  auto database_holder_ptr = reinterpret_cast<duckdb_database_holder*>(duckdb_malloc(sizeof(duckdb_database_holder)));
-  database_holder_ptr->database = database;
-  return database_holder_ptr;
+inline Napi::External<std::shared_ptr<duckdb_database_holder>> CreateExternalForDatabase(Napi::Env env, duckdb_database database) {
+  return CreateExternalForSharedHolder(env, DatabaseTypeTag, std::shared_ptr<duckdb_database_holder>(
+    new duckdb_database_holder { database }));
 }
 
-inline void FinalizeDatabaseHolder(Napi::BasicEnv, duckdb_database_holder *database_holder_ptr) {
-  // duckdb_close is a no-op if already closed
-  duckdb_close(&database_holder_ptr->database);
-  duckdb_free(database_holder_ptr);
-}
-
-inline Napi::External<duckdb_database_holder> CreateExternalForDatabase(Napi::Env env, duckdb_database database) {
-  return CreateExternal<duckdb_database_holder>(env, DatabaseTypeTag, CreateDatabaseHolder(database), FinalizeDatabaseHolder);
-}
-
-inline duckdb_database_holder *GetDatabaseHolderFromExternal(Napi::Env env, Napi::Value value) {
-  return GetDataFromExternal<duckdb_database_holder>(env, DatabaseTypeTag, value, "Invalid database argument");
+inline const std::shared_ptr<duckdb_database_holder> &GetDatabaseHolderFromExternal(Napi::Env env, Napi::Value value) {
+  return GetSharedHolderFromExternal<duckdb_database_holder>(env, DatabaseTypeTag, value, "Invalid database argument");
 }
 
 inline duckdb_database GetDatabaseFromExternal(Napi::Env env, Napi::Value value) {
@@ -199,13 +241,28 @@ inline duckdb_extracted_statements GetExtractedStatementsFromExternal(Napi::Env 
   return GetDataFromExternal<_duckdb_extracted_statements>(env, ExtractedStatementsTypeTag, value, "Invalid extracted statements argument");
 }
 
+struct duckdb_file_system_holder {
+  duckdb_file_system file_system;
+  std::shared_ptr<duckdb_client_context_holder> client_context_holder;
+
+  ~duckdb_file_system_holder() {
+    duckdb_destroy_file_system(&file_system);
+  }
+};
+
 // A file handle can be closed explicitly, after which it must not reach duckdb
 // again: not every file handle implementation tolerates being used after Close.
 // So an explicit close also destroys it, and file_handle is null from then on.
-// The handle does not keep its database alive, so it must be closed before the
-// database is: using, closing or finalizing it afterwards can crash the process.
+//
+// An open handle keeps its file system, client context, connection and database
+// alive, so it can be used, and is finalized, before any of them are. It does
+// not stop them being disconnected or closed explicitly: if its connection is
+// disconnected and its database closed while it is open, using, closing or
+// finalizing it can crash the process.
 struct duckdb_file_handle_holder {
   duckdb_file_handle file_handle;
+  // Released once the handle is destroyed.
+  std::shared_ptr<duckdb_file_system_holder> file_system_holder;
 };
 
 inline void DestroyFileHandleOfHolder(duckdb_file_handle_holder *file_handle_holder_ptr) {
@@ -216,6 +273,7 @@ inline void DestroyFileHandleOfHolder(duckdb_file_handle_holder *file_handle_hol
     duckdb_destroy_file_handle(&file_handle_holder_ptr->file_handle);
     file_handle_holder_ptr->file_handle = nullptr;
   }
+  file_handle_holder_ptr->file_system_holder.reset();
 }
 
 inline void FinalizeFileHandleHolder(Napi::BasicEnv, duckdb_file_handle_holder *file_handle_holder_ptr) {
@@ -227,8 +285,12 @@ inline void FinalizeFileHandleHolder(Napi::BasicEnv, duckdb_file_handle_holder *
   delete file_handle_holder_ptr;
 }
 
-inline Napi::External<duckdb_file_handle_holder> CreateExternalForFileHandle(Napi::Env env, duckdb_file_handle file_handle) {
-  auto file_handle_holder_ptr = new duckdb_file_handle_holder { file_handle };
+inline Napi::External<duckdb_file_handle_holder> CreateExternalForFileHandle(
+  Napi::Env env,
+  duckdb_file_handle file_handle,
+  std::shared_ptr<duckdb_file_system_holder> file_system_holder
+) {
+  auto file_handle_holder_ptr = new duckdb_file_handle_holder { file_handle, std::move(file_system_holder) };
   return CreateExternal<duckdb_file_handle_holder>(env, FileHandleTypeTag, file_handle_holder_ptr, FinalizeFileHandleHolder);
 }
 
@@ -257,16 +319,21 @@ inline duckdb_file_open_options GetFileOpenOptionsFromExternal(Napi::Env env, Na
   return GetDataFromExternal<_duckdb_file_open_options>(env, FileOpenOptionsTypeTag, value, "Invalid file open options argument");
 }
 
-inline void FinalizeFileSystem(Napi::BasicEnv, duckdb_file_system file_system) {
-  duckdb_destroy_file_system(&file_system);
+inline Napi::External<std::shared_ptr<duckdb_file_system_holder>> CreateExternalForFileSystem(
+  Napi::Env env,
+  duckdb_file_system file_system,
+  std::shared_ptr<duckdb_client_context_holder> client_context_holder
+) {
+  return CreateExternalForSharedHolder(env, FileSystemTypeTag, std::shared_ptr<duckdb_file_system_holder>(
+    new duckdb_file_system_holder { file_system, std::move(client_context_holder) }));
 }
 
-inline Napi::External<_duckdb_file_system> CreateExternalForFileSystem(Napi::Env env, duckdb_file_system file_system) {
-  return CreateExternal<_duckdb_file_system>(env, FileSystemTypeTag, file_system, FinalizeFileSystem);
+inline const std::shared_ptr<duckdb_file_system_holder> &GetFileSystemHolderFromExternal(Napi::Env env, Napi::Value value) {
+  return GetSharedHolderFromExternal<duckdb_file_system_holder>(env, FileSystemTypeTag, value, "Invalid file system argument");
 }
 
 inline duckdb_file_system GetFileSystemFromExternal(Napi::Env env, Napi::Value value) {
-  return GetDataFromExternal<_duckdb_file_system>(env, FileSystemTypeTag, value, "Invalid file system argument");
+  return GetFileSystemHolderFromExternal(env, value)->file_system;
 }
 
 inline void FinalizeInstanceCache(Napi::BasicEnv, duckdb_instance_cache instance_cache) {
