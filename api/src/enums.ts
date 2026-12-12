@@ -8,3 +8,6 @@ export const ResultReturnType = duckdb.ResultType;
 
 export type StatementType = duckdb.StatementType;
 export const StatementType = duckdb.StatementType;
+
+export type ConfigOptionScope = duckdb.ConfigOptionScope;
+export const ConfigOptionScope = duckdb.ConfigOptionScope;
