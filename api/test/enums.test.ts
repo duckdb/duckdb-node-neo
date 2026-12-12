@@ -1,5 +1,6 @@
 import { assert, beforeAll, describe, test } from 'vitest';
 import {
+  ConfigOptionScope,
   ResultReturnType,
   StatementType,
 } from '../src';
@@ -10,6 +11,14 @@ import {
 describe('enums', () => {
   beforeAll(setDefaultTimezone);
 
+  test('ConfigOptionScope enum', () => {
+    assert.equal(ConfigOptionScope.INVALID, 0);
+    assert.equal(ConfigOptionScope.LOCAL, 1);
+    assert.equal(ConfigOptionScope.SESSION, 2);
+    assert.equal(ConfigOptionScope.GLOBAL, 3);
+
+    assert.equal(ConfigOptionScope[ConfigOptionScope.SESSION], 'SESSION');
+  });
   test('ReturnResultType enum', () => {
     assert.equal(ResultReturnType.INVALID, 0);
     assert.equal(ResultReturnType.CHANGED_ROWS, 1);

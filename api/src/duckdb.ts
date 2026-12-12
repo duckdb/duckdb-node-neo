@@ -10,6 +10,7 @@ export * from './DuckDBAppender';
 export * from './DuckDBCatalog';
 export * from './DuckDBCatalogEntry';
 export * from './DuckDBClientContext';
+export * from './DuckDBConfigOption';
 export * from './DuckDBConnection';
 export * from './DuckDBDataChunk';
 export * from './DuckDBDataChunkWriter';

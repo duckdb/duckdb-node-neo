@@ -1,6 +1,10 @@
 import duckdb from '@duckdb/node-bindings';
 import { DuckDBAppender } from './DuckDBAppender';
 import { DuckDBClientContext } from './DuckDBClientContext';
+import {
+  DuckDBConfigOption,
+  DuckDBConfigOptionSetting,
+} from './DuckDBConfigOption';
 import { DuckDBExtractedStatements } from './DuckDBExtractedStatements';
 import { DuckDBInstance } from './DuckDBInstance';
 import { DuckDBMaterializedResult } from './DuckDBMaterializedResult';
@@ -315,5 +319,18 @@ export class DuckDBConnection {
       this.connection,
       scalarFunction.scalar_function
     );
+  }
+  /**
+   * Adds the option as a setting of the instance. Throws if the option has no
+   * name, has neither a type nor a default value, or has the name of another
+   * registered option. A built-in setting's name is accepted, but then `SET`
+   * changes the built-in setting while reads return the new option.
+   */
+  public registerConfigOption(option: DuckDBConfigOption) {
+    duckdb.register_config_option(this.connection, option.config_option);
+  }
+  /** Same as `clientContext.getConfigOption`. */
+  public getConfigOption(name: string): DuckDBConfigOptionSetting | null {
+    return this.getClientContext().getConfigOption(name);
   }
 }
