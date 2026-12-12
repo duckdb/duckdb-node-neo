@@ -1,16 +1,24 @@
 import duckdb from '@duckdb/node-bindings';
+import type { DuckDBFileSystem } from './DuckDBFileSystem';
 
 /**
- * An open file. Close it before its instance closes: the handle does not keep
- * the instance alive, so using, closing, or collecting it afterwards can crash
- * the process. It stays usable after the connection it was opened through is
- * disconnected. Operations throw once it is closed.
+ * An open file. It stays usable after the connection it was opened through
+ * is disconnected. Closing the instance closes it, after which operations
+ * throw. A handle opened through a function callback's client context is not
+ * closed that way: close it before its instance closes, or using or
+ * collecting it afterwards can crash the process.
  */
 export class DuckDBFileHandle {
   private readonly file_handle: duckdb.FileHandle;
+  /**
+   * Keeps the file system, and through it the instance, reachable.
+   * @internal
+   */
+  public readonly fileSystem: DuckDBFileSystem | undefined;
 
-  constructor(file_handle: duckdb.FileHandle) {
+  constructor(file_handle: duckdb.FileHandle, fileSystem?: DuckDBFileSystem) {
     this.file_handle = file_handle;
+    this.fileSystem = fileSystem;
   }
 
   /**

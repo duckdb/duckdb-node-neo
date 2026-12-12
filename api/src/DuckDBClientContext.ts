@@ -1,14 +1,26 @@
 import duckdb from '@duckdb/node-bindings';
 import { DuckDBCatalog } from './DuckDBCatalog';
 import { DuckDBConfigOptionSetting } from './DuckDBConfigOption';
+import type { DuckDBConnection } from './DuckDBConnection';
+import type { DuckDBFileHandle } from './DuckDBFileHandle';
 import { DuckDBFileSystem } from './DuckDBFileSystem';
 import { readValue } from './readValue';
 
 export class DuckDBClientContext {
   private readonly client_context: duckdb.ClientContext;
+  private readonly connection: DuckDBConnection | undefined;
 
-  constructor(client_context: duckdb.ClientContext) {
+  /**
+   * A context from a connection keeps the connection reachable, and the
+   * catalogs and file systems it returns check that it is still connected.
+   * One from a function callback has no connection, so they are unchecked.
+   */
+  constructor(
+    client_context: duckdb.ClientContext,
+    connection?: DuckDBConnection,
+  ) {
     this.client_context = client_context;
+    this.connection = connection;
   }
 
   /**
@@ -22,7 +34,9 @@ export class DuckDBClientContext {
    */
   public getCatalog(name: string): DuckDBCatalog | null {
     const catalog = duckdb.client_context_get_catalog(this.client_context, name);
-    return catalog ? new DuckDBCatalog(catalog, this.client_context) : null;
+    return catalog
+      ? new DuckDBCatalog(catalog, this.client_context, this)
+      : null;
   }
 
   /**
@@ -43,14 +57,27 @@ export class DuckDBClientContext {
   public get fileSystem(): DuckDBFileSystem {
     return this.getFileSystem();
   }
-  /**
-   * DuckDB's file system. Valid only while this context's connection is
-   * open.
-   */
+  /** DuckDB's file system, as seen by this context's connection. */
   public getFileSystem(): DuckDBFileSystem {
     return new DuckDBFileSystem(
       duckdb.client_context_get_file_system(this.client_context),
+      this,
     );
+  }
+
+  /** @internal */
+  public assertConnected() {
+    this.connection?.assertConnected();
+  }
+
+  /** @internal */
+  public assertCanOpenFiles() {
+    this.connection?.assertCanOpenFiles();
+  }
+
+  /** @internal */
+  public trackFileHandle(fileHandle: DuckDBFileHandle) {
+    this.connection?.trackFileHandle(fileHandle);
   }
 
   public get connectionId(): number {

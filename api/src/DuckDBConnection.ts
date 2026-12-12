@@ -6,6 +6,7 @@ import {
   DuckDBConfigOptionSetting,
 } from './DuckDBConfigOption';
 import { DuckDBExtractedStatements } from './DuckDBExtractedStatements';
+import type { DuckDBFileHandle } from './DuckDBFileHandle';
 import { DuckDBFileSystem } from './DuckDBFileSystem';
 import { DuckDBInstance } from './DuckDBInstance';
 import { DuckDBMaterializedResult } from './DuckDBMaterializedResult';
@@ -22,8 +23,11 @@ import { DuckDBValue } from './values';
 export class DuckDBConnection {
   private readonly connection: duckdb.Connection;
   private readonly preparedStatements: DuckDBPreparedStatementWeakRefCollection;
-  constructor(connection: duckdb.Connection) {
+  private readonly instance: DuckDBInstance | undefined;
+  private disconnected = false;
+  constructor(connection: duckdb.Connection, instance?: DuckDBInstance) {
     this.connection = connection;
+    this.instance = instance;
     this.preparedStatements = new DuckDBPreparedStatementWeakRefCollection();
   }
   public static async create(
@@ -39,6 +43,7 @@ export class DuckDBConnection {
     this.disconnectSync();
   }
   public disconnectSync() {
+    this.disconnected = true;
     this.preparedStatements.destroySync();
     duckdb.disconnect_sync(this.connection);
   }
@@ -51,8 +56,24 @@ export class DuckDBConnection {
   }
   public getClientContext(): DuckDBClientContext {
     return new DuckDBClientContext(
-      duckdb.connection_get_client_context(this.connection)
+      duckdb.connection_get_client_context(this.connection),
+      this,
     );
+  }
+  /** @internal */
+  public assertConnected() {
+    if (this.disconnected) {
+      throw new Error('Connection disconnected');
+    }
+  }
+  /** @internal */
+  public assertCanOpenFiles() {
+    this.assertConnected();
+    this.instance?.assertOpen();
+  }
+  /** @internal */
+  public trackFileHandle(fileHandle: DuckDBFileHandle) {
+    this.instance?.trackFileHandle(fileHandle);
   }
   public interrupt() {
     duckdb.interrupt(this.connection);

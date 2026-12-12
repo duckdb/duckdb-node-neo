@@ -1,5 +1,6 @@
 import duckdb from '@duckdb/node-bindings';
 import { DuckDBCatalogEntry } from './DuckDBCatalogEntry';
+import type { DuckDBClientContext } from './DuckDBClientContext';
 import { CatalogEntryType } from './enums';
 
 export class DuckDBCatalog {
@@ -12,9 +13,16 @@ export class DuckDBCatalog {
    */
   public readonly typeName: string;
 
-  constructor(catalog: duckdb.Catalog, client_context: duckdb.ClientContext) {
+  private readonly clientContext: DuckDBClientContext | undefined;
+
+  constructor(
+    catalog: duckdb.Catalog,
+    client_context: duckdb.ClientContext,
+    clientContext?: DuckDBClientContext,
+  ) {
     this.catalog = catalog;
     this.client_context = client_context;
+    this.clientContext = clientContext;
     this.typeName = duckdb.catalog_get_type_name(catalog);
   }
 
@@ -23,8 +31,8 @@ export class DuckDBCatalog {
    *
    * Call only within the transaction in which this catalog was acquired,
    * while its database remains attached and its connection remains open.
-   * Retaining this wrapper does not extend those lifetimes. Calls outside
-   * this scope are unsupported; this method does not check for expired handles.
+   * Throws if the connection is disconnected; the transaction and attachment
+   * are not checked.
    *
    * For a catalog acquired from a scalar or table function callback's client
    * context, perform lookups synchronously within that same callback. Store
@@ -38,6 +46,7 @@ export class DuckDBCatalog {
     schemaName: string,
     entryName: string
   ): DuckDBCatalogEntry | null {
+    this.clientContext?.assertConnected();
     const entry = duckdb.catalog_get_entry(
       this.catalog, this.client_context, type, schemaName, entryName
     );

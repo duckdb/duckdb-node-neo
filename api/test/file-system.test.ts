@@ -259,6 +259,58 @@ suite('file system', () => {
     }
   });
 
+  test('opening throws once the connection disconnects', async () => {
+    const instance = await DuckDBInstance.create();
+    try {
+      const filePath = path.join(dir, 'disconnected.txt');
+      fs.writeFileSync(filePath, 'x');
+
+      const connection = await instance.connect();
+      const fileSystem = connection.fileSystem;
+      connection.disconnectSync();
+      expect(() => fileSystem.openSync(filePath, [FileFlag.READ])).toThrow(
+        'Connection disconnected',
+      );
+    } finally {
+      instance.closeSync();
+    }
+  });
+
+  test('opening throws once the instance closes', async () => {
+    const instance = await DuckDBInstance.create();
+    const connection = await instance.connect();
+    try {
+      const filePath = path.join(dir, 'instance_closed.txt');
+      fs.writeFileSync(filePath, 'x');
+
+      const fileSystem = connection.fileSystem;
+      instance.closeSync();
+      expect(() => fileSystem.openSync(filePath, [FileFlag.READ])).toThrow(
+        'Instance closed',
+      );
+    } finally {
+      connection.disconnectSync();
+    }
+  });
+
+  test('closing the instance closes its open file handles', async () => {
+    const instance = await DuckDBInstance.create();
+    const filePath = path.join(dir, 'instance_closes.txt');
+    fs.writeFileSync(filePath, 'x');
+
+    const connection = await instance.connect();
+    using open = connection.fileSystem.openSync(filePath, [FileFlag.READ]);
+    using alreadyClosed = connection.fileSystem.openSync(filePath, [
+      FileFlag.READ,
+    ]);
+    alreadyClosed.closeSync();
+    connection.disconnectSync();
+
+    instance.closeSync();
+    expect(() => open.size).toThrow('File handle closed');
+    expect(() => alreadyClosed.size).toThrow('File handle closed');
+  });
+
   test('use the file system of a table function callback', async () => {
     await withConnection(async (connection) => {
       const filePath = path.join(dir, 'callback.txt');

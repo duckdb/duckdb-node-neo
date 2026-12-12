@@ -163,7 +163,8 @@ try {
 `getCatalog` requires an active transaction and returns `null` otherwise.
 Use `getEntry` only within the transaction in which the catalog was
 acquired, while its database remains attached and its connection remains
-open. Retaining a catalog does not extend these lifetimes.
+open. `getEntry` throws once the connection disconnects; the transaction
+and attachment are not checked.
 
 When using a client context from a registered function's callback, perform
 catalog lookups synchronously in that callback. Store entry snapshots in
@@ -1361,11 +1362,16 @@ end. Reads and writes start at `position`, which `seek` moves. `readSync`
 returns the number of bytes read, which can be fewer than asked for, and 0
 at the end of the file.
 
-A file system is valid only while its connection is open. A file handle
-stays usable after that connection disconnects, but must be closed before
-its instance closes; using it afterwards can crash the process. Declare it
-with `using`, or call `closeSync()`. In a registered function's callback,
-use `clientContext.fileSystem`.
+A file system is valid only while its connection is open: `openSync`
+throws once the connection disconnects or its instance closes. A file
+handle stays usable after its connection disconnects, until it is closed
+or its instance closes, which closes it. Declare it with `using`, or call
+`closeSync()`.
+
+In a registered function's callback, use `clientContext.fileSystem`. That
+file system and the handles opened through it are not checked: use the
+file system only during the callback, and close those handles before the
+instance closes, or the process can crash.
 
 ### Extract Statements
 
