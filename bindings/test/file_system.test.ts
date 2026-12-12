@@ -304,4 +304,57 @@ suite('file system', () => {
       );
     });
   });
+
+  for (const order of ['disconnect, then close', 'close, then disconnect']) {
+    test(`closing the database closes its open file handles (${order})`, async () => {
+      const file_path = path.join(dir, 'closed_with_database.txt');
+      fs.writeFileSync(file_path, 'contents');
+      const db = await duckdb.open();
+      const connection = await duckdb.connect(db);
+      const file_system = getFileSystem(connection);
+      const reader = duckdb.file_system_open_sync(
+        file_system,
+        file_path,
+        createOptions(duckdb.FileFlag.READ),
+      );
+      const closed_by_user = duckdb.file_system_open_sync(
+        file_system,
+        file_path,
+        createOptions(duckdb.FileFlag.READ),
+      );
+      duckdb.file_handle_close_sync(closed_by_user);
+
+      if (order === 'disconnect, then close') {
+        duckdb.disconnect_sync(connection);
+        duckdb.close_sync(db);
+      } else {
+        duckdb.close_sync(db);
+        duckdb.disconnect_sync(connection);
+      }
+
+      expect(() => duckdb.file_handle_read_sync(reader, new Uint8Array(8))).toThrow(
+        'File handle closed',
+      );
+      // Closing again is a no-op.
+      duckdb.file_handle_close_sync(reader);
+    });
+  }
+
+  test('opening a file throws once the database is closed', async () => {
+    const db = await duckdb.open();
+    const connection = await duckdb.connect(db);
+    try {
+      const file_system = getFileSystem(connection);
+      duckdb.close_sync(db);
+      expect(() =>
+        duckdb.file_system_open_sync(
+          file_system,
+          path.join(dir, 'after_close.txt'),
+          createOptions(duckdb.FileFlag.WRITE, duckdb.FileFlag.CREATE),
+        ),
+      ).toThrow('Failed to open file: instance closed');
+    } finally {
+      duckdb.disconnect_sync(connection);
+    }
+  });
 });

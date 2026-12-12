@@ -359,9 +359,9 @@ export interface ExtractedStatements {
 
 /**
  * Keeps the connection and database it was opened through from being collected, and
- * stays usable if the connection is disconnected or the database closed. If both are,
- * it must be closed with file_handle_close_sync first: using, closing or collecting
- * it afterwards can crash the process.
+ * stays usable if the connection is disconnected. close_sync on the database closes
+ * it. A handle opened through a client context from a function callback is not
+ * closed with its database, and must be closed with file_handle_close_sync first.
  */
 export interface FileHandle {
   __duckdb_type: 'duckdb_file_handle';

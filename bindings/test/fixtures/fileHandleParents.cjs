@@ -1,8 +1,8 @@
 // Opens a file handle, lets its parents (file system, client context,
 // connection and database) become unreachable or be closed explicitly, then
-// uses and closes the handle, so the parent test can check the process
-// survives. Without the handle keeping its parents alive, the database is freed
-// first and using the handle crashes the process.
+// uses the handle, so the parent test can check the process survives. Without
+// the handle keeping its parents alive, or being closed with its database, the
+// database is freed first and using the handle crashes the process.
 //
 // Run as: node --expose-gc fileHandleParents.cjs <scenario>, with the bindings
 // package resolvable from the working directory.
@@ -55,6 +55,27 @@ function useHandle(handle) {
   duckdb.file_handle_close_sync(handle);
 }
 
+async function closeDatabase(file_path, disconnect) {
+  const opened = await openHandle(file_path, true);
+  if (disconnect) {
+    duckdb.disconnect_sync(opened.connection);
+  }
+  duckdb.close_sync(opened.db);
+  const { handle } = opened;
+  delete opened.db;
+  delete opened.connection;
+  await collect();
+  try {
+    duckdb.file_handle_read_sync(handle, new Uint8Array(16));
+  } catch (e) {
+    if (e.message === 'File handle closed') {
+      return;
+    }
+    throw e;
+  }
+  throw new Error('read from a handle closed with its database');
+}
+
 const scenarios = {
   // The handle outlives everything else being collected.
   async parents_collected(file_path) {
@@ -72,15 +93,14 @@ const scenarios = {
     await collect();
     useHandle(handle);
   },
-  // An explicit close leaves the database to the connection.
+  // An explicit close closes the handle, whether or not the connection is
+  // disconnected too, and the handle is then safe to use (it throws) and to
+  // collect after its parents.
   async database_closed(file_path) {
-    const opened = await openHandle(file_path, true);
-    duckdb.close_sync(opened.db);
-    const { handle } = opened;
-    delete opened.db;
-    delete opened.connection;
-    await collect();
-    useHandle(handle);
+    await closeDatabase(file_path, false);
+  },
+  async connection_disconnected_and_database_closed(file_path) {
+    await closeDatabase(file_path, true);
   },
   // Everything, the handle included, is collected together, leaving the order
   // of the finalizers to the garbage collector.

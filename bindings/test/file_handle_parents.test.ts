@@ -3,8 +3,9 @@ import { fileURLToPath } from 'node:url';
 import { expect, suite, test } from 'vitest';
 
 // A file handle keeps its file system, client context, connection and database
-// alive, so that it can be used, and is finalized, before any of them. Without
-// that, using the handle after its parents are collected crashes the process,
+// alive, so that it can be used, and is finalized, before any of them, and
+// closing its database closes it. Without that, using the handle after its
+// parents are collected, or disconnected and closed, crashes the process,
 // which has no in-process assertion, so these run the scenarios in a child
 // process and check it survives.
 
@@ -54,8 +55,11 @@ suite('file handle parents', () => {
   test('a handle can be used after its connection is disconnected', async () => {
     await expectSurvives('connection_disconnected');
   }, testTimeoutMs);
-  test('a handle can be used after its database is closed', async () => {
+  test('a handle is closed with its database', async () => {
     await expectSurvives('database_closed');
+  }, testTimeoutMs);
+  test('a handle is closed with its database after a disconnect', async () => {
+    await expectSurvives('connection_disconnected_and_database_closed');
   }, testTimeoutMs);
   test('a handle and its parents can be collected together', async () => {
     await expectSurvives('all_collected');

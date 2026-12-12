@@ -4,6 +4,7 @@
 #include "duckdb.h"
 #include "type_tags.h"
 #include <memory>
+#include <unordered_set>
 
 // Externals
 
@@ -154,9 +155,15 @@ inline duckdb_config_option GetConfigOptionFromExternal(Napi::Env env, Napi::Val
   return GetDataFromExternal<_duckdb_config_option>(env, ConfigOptionTypeTag, value, "Invalid config option argument");
 }
 
+struct duckdb_file_handle_holder;
+
 struct duckdb_database_holder {
   // Null once closed.
   duckdb_database database;
+  // File handles opened through this database and not yet destroyed, so that
+  // closing the database can close them first. Each owns a chain of holders
+  // leading back here, so none can outlive this holder.
+  std::unordered_set<duckdb_file_handle_holder*> open_file_handles;
 
   ~duckdb_database_holder() {
     // duckdb_close is a no-op if already closed
@@ -255,17 +262,30 @@ struct duckdb_file_system_holder {
 // So an explicit close also destroys it, and file_handle is null from then on.
 //
 // An open handle keeps its file system, client context, connection and database
-// alive, so it can be used, and is finalized, before any of them are. It does
-// not stop them being disconnected or closed explicitly: if its connection is
-// disconnected and its database closed while it is open, using, closing or
-// finalizing it can crash the process.
+// alive, so it can be used, and is finalized, before any of them are. Closing
+// its database explicitly closes it first.
+//
+// A handle opened through a client context from a function callback has no
+// database holder, so it is not closed with its database.
 struct duckdb_file_handle_holder {
   duckdb_file_handle file_handle;
   // Released once the handle is destroyed.
   std::shared_ptr<duckdb_file_system_holder> file_system_holder;
+  // Owned through file_system_holder; null for a callback client context.
+  duckdb_database_holder *database_holder;
 };
 
+// Null for a file system from a callback client context.
+inline duckdb_database_holder *GetDatabaseHolderOfFileSystem(const std::shared_ptr<duckdb_file_system_holder> &file_system_holder) {
+  auto &connection_holder = file_system_holder->client_context_holder->connection_holder;
+  return connection_holder ? connection_holder->database_holder.get() : nullptr;
+}
+
 inline void DestroyFileHandleOfHolder(duckdb_file_handle_holder *file_handle_holder_ptr) {
+  if (file_handle_holder_ptr->database_holder) {
+    file_handle_holder_ptr->database_holder->open_file_handles.erase(file_handle_holder_ptr);
+    file_handle_holder_ptr->database_holder = nullptr;
+  }
   if (file_handle_holder_ptr->file_handle) {
     // Every caller has already closed the handle through duckdb_file_handle_close.
     // duckdb_destroy_file_handle closes it again, which does nothing for a closed
@@ -290,8 +310,29 @@ inline Napi::External<duckdb_file_handle_holder> CreateExternalForFileHandle(
   duckdb_file_handle file_handle,
   std::shared_ptr<duckdb_file_system_holder> file_system_holder
 ) {
-  auto file_handle_holder_ptr = new duckdb_file_handle_holder { file_handle, std::move(file_system_holder) };
+  auto database_holder_ptr = GetDatabaseHolderOfFileSystem(file_system_holder);
+  auto file_handle_holder_ptr = new duckdb_file_handle_holder { file_handle, std::move(file_system_holder), database_holder_ptr };
+  if (database_holder_ptr) {
+    database_holder_ptr->open_file_handles.insert(file_handle_holder_ptr);
+  }
   return CreateExternal<duckdb_file_handle_holder>(env, FileHandleTypeTag, file_handle_holder_ptr, FinalizeFileHandleHolder);
+}
+
+// Closes and destroys every file handle still open through the database, and
+// returns the error of the first that fails to close, or null. Each is
+// destroyed whether or not its close succeeds.
+inline duckdb_error_data CloseFileHandlesOfDatabase(duckdb_database_holder *database_holder_ptr) {
+  duckdb_error_data first_error = nullptr;
+  // Destroying a handle removes it from the set, so iterate over a copy.
+  auto file_handle_holders = database_holder_ptr->open_file_handles;
+  for (auto file_handle_holder_ptr : file_handle_holders) {
+    auto file_handle = file_handle_holder_ptr->file_handle;
+    if (duckdb_file_handle_close(file_handle) && !first_error) {
+      first_error = duckdb_file_handle_error_data(file_handle);
+    }
+    DestroyFileHandleOfHolder(file_handle_holder_ptr);
+  }
+  return first_error;
 }
 
 inline duckdb_file_handle_holder *GetFileHandleHolderFromExternal(Napi::Env env, Napi::Value value) {

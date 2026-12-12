@@ -2030,8 +2030,13 @@ private:
   Napi::Value close_sync(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto database_holder_ptr = GetDatabaseHolderFromExternal(env, info[0]);
+    // Open file handles must not outlive the database, so close them first.
+    auto error_data = CloseFileHandlesOfDatabase(database_holder_ptr.get());
     // duckdb_close is a no-op if already closed
     duckdb_close(&database_holder_ptr->database);
+    if (error_data) {
+      ThrowErrorData(env, error_data, "Failed to close file");
+    }
     return env.Undefined();
   }
 
@@ -2135,6 +2140,10 @@ private:
     auto env = info.Env();
     auto file_system_holder = GetFileSystemHolderFromExternal(env, info[0]);
     auto file_system = file_system_holder->file_system;
+    auto database_holder_ptr = GetDatabaseHolderOfFileSystem(file_system_holder);
+    if (database_holder_ptr && !database_holder_ptr->database) {
+      throw Napi::Error::New(env, "Failed to open file: instance closed");
+    }
     std::string path = info[1].As<Napi::String>();
     if (path.find('\0') != std::string::npos) {
       throw Napi::Error::New(env, "File path must not contain null bytes");
