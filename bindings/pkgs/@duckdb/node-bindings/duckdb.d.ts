@@ -757,6 +757,12 @@ export function interrupt(connection: Connection): void;
 export function query_progress(connection: Connection): QueryProgress;
 
 // DUCKDB_C_API void duckdb_disconnect(duckdb_connection *connection);
+/**
+ * Later calls on the connection fail at once. If a query, prepare,
+ * extract_statements or prepare_extracted_statement is in flight, the
+ * connection disconnects once the last of them finishes, and they complete
+ * normally. Call interrupt first to end a long query sooner.
+ */
 export function disconnect_sync(connection: Connection): void;
 
 // DUCKDB_C_API void duckdb_connection_get_client_context(duckdb_connection connection, duckdb_client_context *out_context);

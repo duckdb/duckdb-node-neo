@@ -301,13 +301,19 @@ inline void ReleaseDatabaseConnectInFlight(duckdb_database_holder *database_hold
   }
 }
 
+// disconnect_sync while a worker is using the connection defers
+// duckdb_disconnect until the last such worker finishes. Each worker holds the
+// holder, so it can't be destroyed under them either.
 struct duckdb_connection_holder {
-  // Null once disconnected.
+  // Null once disconnected; not yet null while duckdb_disconnect is deferred.
   duckdb_connection connection;
   idx_t connection_id;
   // Kept after an explicit disconnect, because the connection's children can
   // still depend on its database.
   std::shared_ptr<duckdb_database_holder> database_holder;
+  // Set by an explicit disconnect, even while duckdb_disconnect is deferred.
+  bool disconnected = false;
+  uint32_t in_flight = 0;
 
   ~duckdb_connection_holder() {
     // duckdb_disconnect is a no-op if already disconnected
@@ -317,6 +323,28 @@ struct duckdb_connection_holder {
     }
   }
 };
+
+// Null once disconnected, even while duckdb_disconnect is deferred.
+inline duckdb_connection GetConnectionOfHolder(const duckdb_connection_holder &connection_holder) {
+  return connection_holder.disconnected ? nullptr : connection_holder.connection;
+}
+
+// Marks the connection disconnected, and disconnects it unless a worker is
+// using it.
+inline void RequestDisconnect(duckdb_connection_holder *connection_holder_ptr) {
+  connection_holder_ptr->disconnected = true;
+  if (connection_holder_ptr->in_flight == 0) {
+    // duckdb_disconnect is a no-op if already disconnected
+    duckdb_disconnect(&connection_holder_ptr->connection);
+  }
+}
+
+inline void ReleaseConnectionInFlight(duckdb_connection_holder *connection_holder_ptr) {
+  connection_holder_ptr->in_flight--;
+  if (connection_holder_ptr->disconnected && connection_holder_ptr->in_flight == 0) {
+    duckdb_disconnect(&connection_holder_ptr->connection);
+  }
+}
 
 // internal_extra_info may be null.
 template<typename InternalExtraInfo>
@@ -345,7 +373,7 @@ inline Napi::External<std::shared_ptr<duckdb_connection_holder>> CreateExternalF
 inline const std::shared_ptr<duckdb_client_context_holder> &GetConnectedClientContextHolderFromExternal(Napi::Env env, Napi::Value value) {
   auto &client_context_holder = GetClientContextHolderFromExternal(env, value);
   auto &connection_holder = client_context_holder->connection_holder;
-  if (connection_holder && !connection_holder->connection) {
+  if (connection_holder && connection_holder->disconnected) {
     throw Napi::Error::New(env, "Connection disconnected");
   }
   return client_context_holder;
@@ -398,7 +426,7 @@ inline const std::shared_ptr<duckdb_connection_holder> &GetConnectionHolderFromE
 }
 
 inline duckdb_connection GetConnectionFromExternal(Napi::Env env, Napi::Value value) {
-  return GetConnectionHolderFromExternal(env, value)->connection;
+  return GetConnectionOfHolder(*GetConnectionHolderFromExternal(env, value));
 }
 
 inline Napi::External<std::shared_ptr<duckdb_database_holder>> CreateExternalForDatabase(Napi::Env env, duckdb_database database) {

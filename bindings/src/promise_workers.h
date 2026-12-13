@@ -219,14 +219,43 @@ private:
 
 };
 
-class QueryWorker : public PromiseWorker {
+// A worker that uses a connection on the thread pool. Counted as in flight on
+// the connection, so that disconnect_sync defers duckdb_disconnect until it is
+// done. Constructed and destroyed on the JS thread.
+class ConnectionWorker : public PromiseWorker {
+
+public:
+
+  ConnectionWorker(Napi::Env env, Napi::Value connectionValue)
+    : PromiseWorker(env),
+    connection_holder_(GetConnectionHolderFromExternal(env, connectionValue)),
+    connection_(GetConnectionOfHolder(*connection_holder_))
+  {
+    if (connection_) {
+      connection_holder_->in_flight++;
+    }
+  }
+
+  ~ConnectionWorker() {
+    if (connection_) {
+      ReleaseConnectionInFlight(connection_holder_.get());
+    }
+  }
+
+protected:
+
+  std::shared_ptr<duckdb_connection_holder> connection_holder_;
+  // Null if the connection was already disconnected.
+  duckdb_connection connection_;
+
+};
+
+class QueryWorker : public ConnectionWorker {
 
 public:
 
   QueryWorker(Napi::Env env, Napi::Value connectionValue, std::string query)
-    : PromiseWorker(env),
-    connection_(GetConnectionFromExternal(env, connectionValue)),
-    connectionValueRef_(MakeValueRef(connectionValue)),
+    : ConnectionWorker(env, connectionValue),
     query_(query)
   {
   }
@@ -260,21 +289,17 @@ protected:
 
 private:
 
-  duckdb_connection connection_;
-  Napi::Reference<Napi::Value> connectionValueRef_;
   std::string query_;
   duckdb_result *result_ptr_ = nullptr;
 
 };
 
-class PrepareWorker : public PromiseWorker {
+class PrepareWorker : public ConnectionWorker {
 
 public:
 
   PrepareWorker(Napi::Env env, Napi::Value connectionValue, std::string query)
-    : PromiseWorker(env),
-    connection_(GetConnectionFromExternal(env, connectionValue)),
-    connectionValueRef_(MakeValueRef(connectionValue)),
+    : ConnectionWorker(env, connectionValue),
     query_(query)
   {
   }
@@ -302,8 +327,6 @@ protected:
 
 private:
 
-  duckdb_connection connection_;
-  Napi::Reference<Napi::Value> connectionValueRef_;
   std::string query_;
   duckdb_prepared_statement prepared_statement_ = nullptr;
 
@@ -393,14 +416,12 @@ private:
 
 };
 
-class ExtractStatementsWorker : public PromiseWorker {
+class ExtractStatementsWorker : public ConnectionWorker {
 
 public:
 
   ExtractStatementsWorker(Napi::Env env, Napi::Value connectionValue, std::string query)
-    : PromiseWorker(env),
-    connection_(GetConnectionFromExternal(env, connectionValue)),
-    connectionValueRef_(MakeValueRef(connectionValue)),
+    : ConnectionWorker(env, connectionValue),
     query_(query)
   {
   }
@@ -424,22 +445,18 @@ protected:
 
 private:
 
-  duckdb_connection connection_;
-  Napi::Reference<Napi::Value> connectionValueRef_;
   std::string query_;
   duckdb_extracted_statements extracted_statements_ = nullptr;
   idx_t statement_count_ = 0;
 
 };
 
-class PrepareExtractedStatementWorker : public PromiseWorker {
+class PrepareExtractedStatementWorker : public ConnectionWorker {
 
 public:
 
   PrepareExtractedStatementWorker(Napi::Env env, Napi::Value connectionValue, Napi::Value extractedStatementsValue, idx_t index)
-    : PromiseWorker(env),
-    connection_(GetConnectionFromExternal(env, connectionValue)),
-    connectionValueRef_(MakeValueRef(connectionValue)),
+    : ConnectionWorker(env, connectionValue),
     extracted_statements_(GetExtractedStatementsFromExternal(env, extractedStatementsValue)),
     extractedStatementsValueRef_(MakeValueRef(extractedStatementsValue)),
     index_(index)
@@ -469,8 +486,6 @@ protected:
 
 private:
 
-  duckdb_connection connection_;
-  Napi::Reference<Napi::Value> connectionValueRef_;
   duckdb_extracted_statements extracted_statements_;
   Napi::Reference<Napi::Value> extractedStatementsValueRef_;
   idx_t index_;

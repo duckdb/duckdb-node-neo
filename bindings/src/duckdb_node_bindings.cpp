@@ -1476,9 +1476,10 @@ private:
   // function disconnect(connection: Connection): void
   Napi::Value disconnect_sync(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto connection_holder_ptr = GetConnectionHolderFromExternal(env, info[0]);
-    // duckdb_disconnect is a no-op if already disconnected
-    duckdb_disconnect(&connection_holder_ptr->connection);
+    auto &connection_holder = GetConnectionHolderFromExternal(env, info[0]);
+    // A no-op if already disconnected. Deferred while a worker is using the
+    // connection.
+    RequestDisconnect(connection_holder.get());
     return env.Undefined();
   }
 
@@ -1487,11 +1488,12 @@ private:
   Napi::Value connection_get_client_context(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto connection_holder = GetConnectionHolderFromExternal(env, info[0]);
-    if (!connection_holder->connection) {
+    auto connection = GetConnectionOfHolder(*connection_holder);
+    if (!connection) {
       throw Napi::Error::New(env, "Failed to get client context: connection disconnected");
     }
     duckdb_client_context client_context = nullptr;
-    duckdb_connection_get_client_context(connection_holder->connection, &client_context);
+    duckdb_connection_get_client_context(connection, &client_context);
     if (!client_context) {
       throw Napi::Error::New(env, "Failed to get client context");
     }
@@ -1562,7 +1564,7 @@ private:
     auto env = info.Env();
     auto &connection_holder = GetConnectionHolderFromExternal(env, info[0]);
     auto holder = GetLiveCopyFunctionHolderFromExternal(env, info[1]);
-    if (duckdb_register_copy_function(connection_holder->connection, holder->copy_function)) {
+    if (duckdb_register_copy_function(GetConnectionOfHolder(*connection_holder), holder->copy_function)) {
       throw Napi::Error::New(env, "Failed to register copy function");
     }
     if (holder->internal_extra_info) {
@@ -2152,7 +2154,7 @@ private:
     auto file_system = file_system_holder->file_system;
     auto &connection_holder = file_system_holder->client_context_holder->connection_holder;
     if (connection_holder) {
-      if (!connection_holder->connection) {
+      if (connection_holder->disconnected) {
         throw Napi::Error::New(env, "Connection disconnected");
       }
       if (connection_holder->database_holder->closed) {
@@ -3722,7 +3724,7 @@ private:
     auto env = info.Env();
     auto &connection_holder = GetConnectionHolderFromExternal(env, info[0]);
     auto holder = GetLiveScalarFunctionHolderFromExternal(env, info[1]);
-    if (duckdb_register_scalar_function(connection_holder->connection, holder->scalar_function)) {
+    if (duckdb_register_scalar_function(GetConnectionOfHolder(*connection_holder), holder->scalar_function)) {
       throw Napi::Error::New(env, "Failed to register scalar function");
     }
     if (holder->internal_extra_info) {
@@ -4041,7 +4043,7 @@ private:
     auto env = info.Env();
     auto &connection_holder = GetConnectionHolderFromExternal(env, info[0]);
     auto holder = GetLiveTableFunctionHolderFromExternal(env, info[1]);
-    if (duckdb_register_table_function(connection_holder->connection, holder->table_function)) {
+    if (duckdb_register_table_function(GetConnectionOfHolder(*connection_holder), holder->table_function)) {
       throw Napi::Error::New(env, "Failed to register table function");
     }
     if (holder->internal_extra_info) {
