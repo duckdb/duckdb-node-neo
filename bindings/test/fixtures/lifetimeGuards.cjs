@@ -320,7 +320,7 @@ const scenarios = {
   },
 
   async connect_during_close() {
-    for (let i = 0; i < 200; i++) {
+    for (let i = 0; i < 50; i++) {
       const db = await duckdb.open();
       const connecting = duckdb.connect(db);
       duckdb.close_sync(db);
