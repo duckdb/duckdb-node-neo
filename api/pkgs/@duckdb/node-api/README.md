@@ -122,6 +122,23 @@ or, equivalently:
 connection.closeSync();
 ```
 
+### One Operation at a Time per Connection
+
+A connection runs one operation at a time: DuckDB holds the connection's
+lock while a query runs. Async methods like `run` and `stream` do their
+work on a background thread, so JS can call the connection again while
+one is still running. When it does:
+
+- Another async call waits for the first to finish, occupying a thread
+  from Node's pool while it waits.
+- Some calls block the event loop until the running query finishes:
+  `start` and `startStream`, `createAppender`, an appender's `flushSync`
+  and `closeSync`, `getTableNames`, and the `register*Function` methods.
+
+Await each operation before starting the next on the same connection. To
+run queries concurrently, use one connection per query. To stop a running
+query, call `connection.interrupt()`.
+
 ### Run SQL
 
 ```ts
