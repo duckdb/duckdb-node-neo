@@ -1174,6 +1174,10 @@ export function prepare(connection: Connection, query: string): Promise<Prepared
  * If an execute_prepared or execute_prepared_streaming is in flight, the
  * statement is destroyed once the last of them finishes, and they complete
  * normally.
+ *
+ * From this call on, even while the destroy is deferred, every other function
+ * that takes the statement throws "Prepared statement destroyed". Calling this
+ * again is a no-op.
  */
 export function destroy_prepare_sync(prepared_statement: PreparedStatement): void;
 
@@ -1290,6 +1294,9 @@ export function bind_null(prepared_statement: PreparedStatement, index: number):
  * While it is in flight, clear_bindings and the bind_* functions (except
  * bind_parameter_index) throw "Prepared statement is executing" for this
  * statement. It executes with the values bound when it was called.
+ *
+ * Throws, rather than returning a rejected promise, if the statement has been
+ * destroyed.
  */
 export function execute_prepared(prepared_statement: PreparedStatement): Promise<Result>;
 
@@ -1312,6 +1319,9 @@ export function extract_statements_error(extracted_statements: ExtractedStatemen
  * While it is in flight, clear_bindings and the bind_* functions (except
  * bind_parameter_index) throw "Prepared statement is executing" for this
  * statement. It executes with the values bound when it was called.
+ *
+ * Throws, rather than returning a rejected promise, if the statement has been
+ * destroyed.
  */
 export function execute_prepared_streaming(prepared_statement: PreparedStatement): Promise<Result>;
 

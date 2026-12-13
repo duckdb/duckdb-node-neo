@@ -12,10 +12,10 @@ suite('pending', () => {
       const prepared = await duckdb.prepare(connection, 'select 11 as a');
       duckdb.destroy_prepare_sync(prepared);
       expect(() => duckdb.pending_prepared(prepared)).toThrow(
-        'Failed to create pending result: prepared statement destroyed',
+        'Prepared statement destroyed',
       );
       expect(() => duckdb.pending_prepared_streaming(prepared)).toThrow(
-        'Failed to create pending result: prepared statement destroyed',
+        'Prepared statement destroyed',
       );
     });
   });

@@ -12,11 +12,15 @@ class PromiseWorker : public Napi::AsyncWorker {
 
 public:
 
-  PromiseWorker(Napi::Env env) : AsyncWorker(env), deferred_(Napi::Promise::Deferred::New(env)) {
+  PromiseWorker(Napi::Env env) : AsyncWorker(env) {
   }
 
+  // Call once, right after Queue(). The deferred is created here rather than
+  // in the constructor: a deferred that is never settled leaks, and a derived
+  // constructor can throw (for example, for a destroyed handle).
   Napi::Promise Promise() {
-    return deferred_.Promise();
+    deferred_.emplace(Napi::Promise::Deferred::New(Env()));
+    return deferred_->Promise();
   }
 
 protected:
@@ -26,19 +30,19 @@ protected:
 
   void OnOK() override {
     try {
-      deferred_.Resolve(Result());
+      deferred_->Resolve(Result());
     } catch (const Napi::Error &e) {
-      deferred_.Reject(e.Value());
+      deferred_->Reject(e.Value());
     }
-	}
+  }
 
-	void OnError(const Napi::Error &e) override {
-		deferred_.Reject(e.Value());
-	}
+  void OnError(const Napi::Error &e) override {
+    deferred_->Reject(e.Value());
+  }
 
 private:
 
-	Napi::Promise::Deferred deferred_;
+  std::optional<Napi::Promise::Deferred> deferred_;
 
 };
 
@@ -341,13 +345,11 @@ public:
 
   PreparedStatementWorker(Napi::Env env, Napi::Value preparedStatementValue)
     : PromiseWorker(env),
-    prepared_statement_(GetPreparedStatementFromExternal(env, preparedStatementValue)),
-    preparedStatementValueRef_(MakeValueRef(preparedStatementValue))
+    preparedStatementValueRef_(MakeValueRef(preparedStatementValue)),
+    counted_holder_ptr_(GetLivePreparedStatementHolderFromExternal(env, preparedStatementValue))
   {
-    if (prepared_statement_) {
-      counted_holder_ptr_ = GetPreparedStatementHolderFromExternal(env, preparedStatementValue);
-      counted_holder_ptr_->in_flight++;
-    }
+    prepared_statement_ = counted_holder_ptr_->prepared;
+    counted_holder_ptr_->in_flight++;
   }
 
   ~PreparedStatementWorker() {
@@ -367,7 +369,6 @@ protected:
     PromiseWorker::OnError(e);
   }
 
-  // Null if the prepared statement was already destroyed.
   duckdb_prepared_statement prepared_statement_;
 
 private:
@@ -381,7 +382,7 @@ private:
 
   Napi::Reference<Napi::Value> preparedStatementValueRef_;
   // Set while this worker is counted in the holder's in_flight.
-  duckdb_prepared_statement_holder *counted_holder_ptr_ = nullptr;
+  duckdb_prepared_statement_holder *counted_holder_ptr_;
 
 };
 

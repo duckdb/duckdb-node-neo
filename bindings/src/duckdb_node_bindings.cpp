@@ -2743,9 +2743,6 @@ private:
   Napi::Value pending_prepared(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto prepared_statement = GetPreparedStatementFromExternal(env, info[0]);
-    if (!prepared_statement) {
-      throw Napi::Error::New(env, "Failed to create pending result: prepared statement destroyed");
-    }
     duckdb_pending_result pending_result = nullptr;
     if (duckdb_pending_prepared(prepared_statement, &pending_result)) {
       std::string error = duckdb_pending_error(pending_result);
@@ -3346,9 +3343,6 @@ private:
   Napi::Value pending_prepared_streaming(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto prepared_statement = GetPreparedStatementFromExternal(env, info[0]);
-    if (!prepared_statement) {
-      throw Napi::Error::New(env, "Failed to create pending result: prepared statement destroyed");
-    }
     duckdb_pending_result pending_result = nullptr;
     if (duckdb_pending_prepared_streaming(prepared_statement, &pending_result)) {
       std::string error = duckdb_pending_error(pending_result);

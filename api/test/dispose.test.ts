@@ -77,7 +77,12 @@ describe('Symbol.dispose', () => {
         const reader = await scoped.runAndReadAll();
         assert.deepEqual(reader.getRows(), [[7]]);
       }
-      assert.throws(() => prepared.bindInteger(1, 8), /Failed to bind/);
+      assert.throws(
+        () => prepared.bindInteger(1, 8),
+        /Prepared statement destroyed/
+      );
+      assert.throws(() => prepared.parameterCount, /Prepared statement destroyed/);
+      await assertRejects(prepared.run(), /Prepared statement destroyed/);
     });
   });
   test('appender: flushed and closed on leaving the scope', async () => {
@@ -198,7 +203,10 @@ describe('Symbol.dispose', () => {
       appender.endRow();
       stack.dispose();
       assert.deepEqual(order, ['prepared', 'appender']);
-      assert.throws(() => prepared.bindInteger(1, 8), /Failed to bind/);
+      assert.throws(
+        () => prepared.bindInteger(1, 8),
+        /Prepared statement destroyed/
+      );
       const reader = await connection.runAndReadAll('select i from target');
       assert.deepEqual(reader.getRows(), [[3]]);
     });
