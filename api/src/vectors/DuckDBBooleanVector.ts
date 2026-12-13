@@ -31,7 +31,7 @@ export class DuckDBBooleanVector extends DuckDBVector<boolean> {
     this.vector = vector;
     this._itemCount = itemCount;
   }
-  static fromRawVector(
+  protected static fromRawVector(
     vector: duckdb.Vector,
     itemCount: number
   ): DuckDBBooleanVector {

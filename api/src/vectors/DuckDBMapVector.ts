@@ -18,12 +18,12 @@ import { DuckDBStructVector } from './DuckDBStructVector';
 export class DuckDBMapVector extends DuckDBVector<DuckDBMapValue> {
   private readonly mapType: DuckDBMapType;
   private readonly listVector: DuckDBListVector;
-  constructor(mapType: DuckDBMapType, listVector: DuckDBListVector) {
+  private constructor(mapType: DuckDBMapType, listVector: DuckDBListVector) {
     super();
     this.mapType = mapType;
     this.listVector = listVector;
   }
-  static fromRawVector(
+  protected static fromRawVector(
     mapType: DuckDBMapType,
     vector: duckdb.Vector,
     itemCount: number
@@ -36,7 +36,7 @@ export class DuckDBMapVector extends DuckDBVector<DuckDBMapValue> {
     );
     return new DuckDBMapVector(
       mapType,
-      DuckDBListVector.fromRawVector(listVectorType, vector, itemCount)
+      DuckDBListVector['fromRawVector'](listVectorType, vector, itemCount)
     );
   }
   public override get type(): DuckDBMapType {

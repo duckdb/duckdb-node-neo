@@ -29,7 +29,7 @@ export class DuckDBDateVector extends DuckDBVector<DuckDBDateValue> {
     this.validity = validity;
     this.vector = vector;
   }
-  static fromRawVector(
+  protected static fromRawVector(
     vector: duckdb.Vector,
     itemCount: number
   ): DuckDBDateVector {

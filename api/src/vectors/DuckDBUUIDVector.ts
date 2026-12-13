@@ -34,7 +34,7 @@ export class DuckDBUUIDVector extends DuckDBVector<DuckDBUUIDValue> {
     this.vector = vector;
     this._itemCount = itemCount;
   }
-  static fromRawVector(
+  protected static fromRawVector(
     vector: duckdb.Vector,
     itemCount: number
   ): DuckDBUUIDVector {

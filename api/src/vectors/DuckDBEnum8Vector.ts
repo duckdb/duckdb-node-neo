@@ -29,7 +29,7 @@ export class DuckDBEnum8Vector extends DuckDBVector<string> {
     this.validity = validity;
     this.vector = vector;
   }
-  static fromRawVector(
+  protected static fromRawVector(
     enumType: DuckDBEnumType,
     vector: duckdb.Vector,
     itemCount: number

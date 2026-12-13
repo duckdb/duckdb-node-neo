@@ -10,6 +10,7 @@ import { DuckDBValidity } from './DuckDBValidity';
 import {
   vectorData,
 } from './dataAccessors';
+import { createDuckDBVector } from './vectorRegistry';
 
 export class DuckDBListVector extends DuckDBVector<DuckDBListValue> {
   private readonly parentList: DuckDBListVector | null;
@@ -42,7 +43,7 @@ export class DuckDBListVector extends DuckDBVector<DuckDBListValue> {
     this._itemCount = itemCount;
     this.itemCache = [];
   }
-  static fromRawVector(
+  protected static fromRawVector(
     listType: DuckDBListType,
     vector: duckdb.Vector,
     itemCount: number
@@ -61,7 +62,7 @@ export class DuckDBListVector extends DuckDBVector<DuckDBListValue> {
 
     const child_vector = duckdb.list_vector_get_child(vector);
     const child_vector_size = duckdb.list_vector_get_size(vector);
-    const childData = DuckDBVector.create(
+    const childData = createDuckDBVector(
       child_vector,
       child_vector_size,
       listType.valueType
@@ -179,7 +180,7 @@ export class DuckDBListVector extends DuckDBVector<DuckDBListValue> {
       // recreate childData after resize
       const child_vector = duckdb.list_vector_get_child(this.vector);
       const child_vector_size = duckdb.list_vector_get_size(this.vector);
-      this.childData = DuckDBVector.create(
+      this.childData = createDuckDBVector(
         child_vector,
         child_vector_size,
         this.listType.valueType

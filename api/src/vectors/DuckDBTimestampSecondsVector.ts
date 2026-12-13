@@ -29,7 +29,7 @@ export class DuckDBTimestampSecondsVector extends DuckDBVector<DuckDBTimestampSe
     this.validity = validity;
     this.vector = vector;
   }
-  static fromRawVector(
+  protected static fromRawVector(
     vector: duckdb.Vector,
     itemCount: number
   ): DuckDBTimestampSecondsVector {

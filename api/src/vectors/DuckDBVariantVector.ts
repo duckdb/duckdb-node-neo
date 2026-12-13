@@ -135,7 +135,7 @@ export class DuckDBVariantVector extends DuckDBVector<DuckDBVariantValue> {
   private readonly itemCache: (DuckDBVariantValue | null | undefined)[];
   private readonly cacheOffset: number;
 
-  constructor(
+  private constructor(
     structVec: DuckDBStructVector,
     itemCache: (DuckDBVariantValue | null | undefined)[] = [],
     cacheOffset = 0
@@ -161,11 +161,11 @@ export class DuckDBVariantVector extends DuckDBVector<DuckDBVariantValue> {
     this.byteOffsetVec = valuesInner.entryVectorAt(1) as DuckDBUIntegerVector;
   }
 
-  static fromRawVector(
+  protected static fromRawVector(
     vector: duckdb.Vector,
     itemCount: number
   ): DuckDBVariantVector {
-    const structVec = DuckDBStructVector.fromRawVector(
+    const structVec = DuckDBStructVector['fromRawVector'](
       VARIANT_PHYSICAL_TYPE,
       vector,
       itemCount

@@ -36,7 +36,7 @@ export class DuckDBIntervalVector extends DuckDBVector<DuckDBIntervalValue> {
     this.vector = vector;
     this._itemCount = itemCount;
   }
-  static fromRawVector(
+  protected static fromRawVector(
     vector: duckdb.Vector,
     itemCount: number
   ): DuckDBIntervalVector {

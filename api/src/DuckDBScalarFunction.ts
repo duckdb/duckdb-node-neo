@@ -5,6 +5,7 @@ import { DuckDBScalarFunctionInfo } from './DuckDBScalarFunctionInfo';
 import { DuckDBScalarFunctionInitInfo } from './DuckDBScalarFunctionInitInfo';
 import { DuckDBType } from './DuckDBType';
 import { DuckDBVector } from './DuckDBVector';
+import { createDuckDBVector } from './vectors/vectorRegistry';
 
 export type DuckDBScalarBindFunction = (bindInfo: DuckDBScalarFunctionBindInfo) => void;
 
@@ -116,7 +117,7 @@ export class DuckDBScalarFunction {
       (info, input, output) => {
         const functionInfo = new DuckDBScalarFunctionInfo(info);
         const inputDataChunk = new DuckDBDataChunk(input);
-        const outputVector = DuckDBVector.create(
+        const outputVector = createDuckDBVector(
           output,
           inputDataChunk.rowCount,
         );

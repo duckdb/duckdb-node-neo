@@ -45,6 +45,6 @@ export * from './DuckDBVarCharVector';
 export * from './DuckDBVariantVector';
 export * from './DuckDBVector';
 
-// Side-effect import: registers the concrete DuckDBVector.create() factory.
+// Side-effect import: registers the concrete createDuckDBVector() factory.
 // Keep last so the base class and all subclasses are defined first.
 import './createVector';

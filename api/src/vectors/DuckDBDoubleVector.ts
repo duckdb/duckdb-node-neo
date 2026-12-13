@@ -26,7 +26,7 @@ export class DuckDBDoubleVector extends DuckDBVector<number> {
     this.validity = validity;
     this.vector = vector;
   }
-  static fromRawVector(
+  protected static fromRawVector(
     vector: duckdb.Vector,
     itemCount: number
   ): DuckDBDoubleVector {

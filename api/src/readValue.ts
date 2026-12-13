@@ -1,6 +1,6 @@
 import duckdb, { Value } from '@duckdb/node-bindings';
-import { DuckDBVector } from './DuckDBVector';
 import { DuckDBValue } from './values';
+import { createDuckDBVector } from './vectors/vectorRegistry';
 
 /**
  * Low-level: converts a node-bindings `Value` into a `DuckDBValue`.
@@ -27,5 +27,5 @@ export function readValue(value: Value): DuckDBValue {
   // nothing handed back keeps a reference to the vector's memory.
   const vector = duckdb.create_vector(duckdb.get_value_type(value), 1);
   duckdb.vector_reference_value(vector, value);
-  return DuckDBVector.create(vector, 1).getItem(0);
+  return createDuckDBVector(vector, 1).getItem(0);
 }

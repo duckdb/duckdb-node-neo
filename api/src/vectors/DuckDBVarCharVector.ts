@@ -37,7 +37,7 @@ export class DuckDBVarCharVector extends DuckDBVector<string> {
     this.itemCache = itemCache;
     this.itemCacheDirty = itemCacheDirty;
   }
-  static fromRawVector(
+  protected static fromRawVector(
     vector: duckdb.Vector,
     itemCount: number
   ): DuckDBVarCharVector {

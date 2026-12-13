@@ -39,7 +39,7 @@ export class DuckDBBigNumVector extends DuckDBVector<bigint> {
     this.itemCache = itemCache;
     this.itemCacheDirty = itemCacheDirty;
   }
-  static fromRawVector(
+  protected static fromRawVector(
     vector: duckdb.Vector,
     itemCount: number
   ): DuckDBBigNumVector {

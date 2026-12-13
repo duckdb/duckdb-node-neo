@@ -38,7 +38,7 @@ export class DuckDBDecimal16Vector extends DuckDBVector<DuckDBDecimalValue> {
     this.vector = vector;
     this._itemCount = itemCount;
   }
-  static fromRawVector(
+  protected static fromRawVector(
     decimalType: DuckDBDecimalType,
     vector: duckdb.Vector,
     itemCount: number
