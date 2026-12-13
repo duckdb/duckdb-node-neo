@@ -1549,9 +1549,7 @@ What to know before using them:
 - To read or write a native data chunk's vectors through the API, wrap
   the chunk with `new DuckDBDataChunk(chunk)` and use
   `getColumnVector`. A native vector outside a chunk can't be wrapped.
-- Bindings calls skip the API's checks and conversions. Some, such as
-  the functions that read and write a vector's raw data, don't check
-  bounds, so a wrong size can read or write outside the vector.
+- Bindings calls skip the API's checks and conversions.
 
 ### Ways to run SQL
 

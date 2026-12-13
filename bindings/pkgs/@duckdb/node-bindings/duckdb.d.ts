@@ -701,6 +701,12 @@ export function client_context_get_catalog(context: ClientContext, catalog_name:
 export function catalog_get_type_name(catalog: Catalog): string;
 
 // DUCKDB_C_API duckdb_catalog_entry duckdb_catalog_get_entry(duckdb_catalog catalog, duckdb_client_context context, duckdb_catalog_entry_type entry_type, const char *schema_name, const char *entry_name);
+/**
+ * Throws if the catalog's instance is closed, or `context` belongs to
+ * another instance. If either instance is unknown (a callback client
+ * context whose connection wasn't found), only the client context the
+ * catalog came from is accepted.
+ */
 export function catalog_get_entry(catalog: Catalog, context: ClientContext, entry_type: CatalogEntryType, schema_name: string, entry_name: string): CatalogEntry | null;
 // DUCKDB_C_API void duckdb_destroy_catalog(duckdb_catalog *catalog);
 // DUCKDB_C_API duckdb_catalog_entry_type duckdb_catalog_entry_get_type(duckdb_catalog_entry entry);
@@ -1896,23 +1902,47 @@ export function create_vector(logical_type: LogicalType, capacity: number): Vect
 export function vector_get_column_type(vector: Vector): LogicalType;
 
 // DUCKDB_C_API void *duckdb_vector_get_data(duckdb_vector vector);
+/**
+ * Throws if `byte_count` is more than the vector holds. A vector holds
+ * `create_vector`'s capacity (one row after `vector_reference_value`);
+ * `duckdb_vector_size()` rows in a `create_data_chunk` chunk or a table
+ * function's output; the chunk's size in other chunks; the input's size in a
+ * scalar function's output; its parent's rows in a struct child, times the
+ * array size in an array child; and the list's size in a list child.
+ */
 export function vector_get_data(vector: Vector, byte_count: number): Uint8Array;
 
 // DUCKDB_C_API uint64_t *duckdb_vector_get_validity(duckdb_vector vector);
+/**
+ * Throws if `byte_count` is more than the validity of the rows the vector
+ * holds (see `vector_get_data`), `ceil(rows / 64) * 8` bytes.
+ */
 export function vector_get_validity(vector: Vector, byte_count: number): Uint8Array;
 
 // DUCKDB_C_API void duckdb_vector_ensure_validity_writable(duckdb_vector vector);
 export function vector_ensure_validity_writable(vector: Vector): void;
 
 // DUCKDB_C_API void duckdb_vector_assign_string_element(duckdb_vector vector, idx_t index, const char *str);
+/**
+ * Throws if the vector doesn't hold strings, or `index` is past the rows it
+ * holds (see `vector_get_data`).
+ */
 export function vector_assign_string_element(vector: Vector, index: number, str: string): void;
 
 // DUCKDB_C_API void duckdb_vector_assign_string_element_len(duckdb_vector vector, idx_t index, const char *str, idx_t str_len);
+/**
+ * Throws if the vector doesn't hold strings, or `index` is past the rows it
+ * holds (see `vector_get_data`).
+ */
 export function vector_assign_string_element_len(vector: Vector, index: number, data: Uint8Array): void;
 
 // DUCKDB_C_API void duckdb_unsafe_vector_assign_string_element_len(duckdb_vector vector, idx_t index, const char *str, idx_t str_len);
 
 // DUCKDB_C_API duckdb_vector duckdb_list_vector_get_child(duckdb_vector vector);
+/**
+ * The child holds `list_vector_get_size` rows, so set the size before
+ * writing them.
+ */
 export function list_vector_get_child(vector: Vector): Vector;
 
 // DUCKDB_C_API idx_t duckdb_list_vector_get_size(duckdb_vector vector);
@@ -1935,6 +1965,11 @@ export function array_vector_get_child(vector: Vector): Vector;
 // DUCKDB_C_API void duckdb_vector_copy_sel(duckdb_vector src, duckdb_vector dst, duckdb_selection_vector sel, idx_t src_count, idx_t src_offset, idx_t dst_offset);
 
 // DUCKDB_C_API void duckdb_vector_reference_value(duckdb_vector vector, duckdb_value value);
+/**
+ * Accepts only a vector from `create_vector`, and a value of its type.
+ * Leaves the vector holding one row; vectors taken from it before the call
+ * throw afterwards.
+ */
 export function vector_reference_value(vector: Vector, value: Value): void;
 
 // DUCKDB_C_API void duckdb_vector_reference_vector(duckdb_vector to_vector, duckdb_vector from_vector);
@@ -1969,7 +2004,8 @@ export function get_data_from_pointer(array_buffer: ArrayBuffer, pointer_offset:
  * 
  * Used to write to data chunks.
  *
- * Performs an efficient-but-unsafe memory copy. Use with care.
+ * Throws if either range is out of bounds. The target holds the bytes
+ * `vector_get_data` would return.
  */
 export function copy_data_to_vector(target_vector: Vector, target_byte_offset: number, source_buffer: ArrayBuffer, source_byte_offset: number, source_byte_count: number): void;
 
@@ -1979,6 +2015,8 @@ export function copy_data_to_vector(target_vector: Vector, target_byte_offset: n
  * 
  * Used to write to data chunks.
  *
- * Performs an efficient-but-unsafe memory copy. Use with care.
+ * Throws if either range is out of bounds, or the validity isn't writable
+ * yet (see `vector_ensure_validity_writable`). The target holds the bytes
+ * `vector_get_validity` would return.
  */
 export function copy_data_to_vector_validity(target_vector: Vector, target_byte_offset: number, source_buffer: ArrayBuffer, source_byte_offset: number, source_byte_count: number): void;
