@@ -352,13 +352,13 @@ suite('file system', () => {
           path.join(dir, 'after_close.txt'),
           createOptions(duckdb.FileFlag.WRITE, duckdb.FileFlag.CREATE),
         ),
-      ).toThrow('Failed to open file: instance closed');
+      ).toThrow('Instance closed');
     } finally {
       duckdb.disconnect_sync(connection);
     }
   });
 
-  test('a handle opened through a callback client context is not closed with its database', async () => {
+  test('a handle opened through a callback client context is closed with its database', async () => {
     const file_path = path.join(dir, 'callback_context.txt');
     fs.writeFileSync(file_path, 'contents');
     const db = await duckdb.open();
@@ -391,13 +391,10 @@ suite('file system', () => {
         throw new Error('bind did not open the file');
       }
 
-      // The connection keeps the database instance alive, so the handle is
-      // still safe to use here.
       duckdb.close_sync(db);
-      const buffer = new Uint8Array(8);
-      expect(duckdb.file_handle_read_sync(reader, buffer)).toBe(8);
-      expect(decoder.decode(buffer)).toBe('contents');
-      duckdb.file_handle_close_sync(reader);
+      expect(() => duckdb.file_handle_read_sync(reader!, new Uint8Array(8))).toThrow(
+        'File handle closed',
+      );
     } finally {
       duckdb.disconnect_sync(connection);
       duckdb.close_sync(db);

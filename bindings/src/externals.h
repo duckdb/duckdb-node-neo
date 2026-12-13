@@ -4,6 +4,7 @@
 #include "duckdb.h"
 #include "type_tags.h"
 #include <memory>
+#include <unordered_map>
 #include <unordered_set>
 
 // Externals
@@ -32,6 +33,8 @@ Napi::External<T> CreateExternalWithoutFinalizer(Napi::Env env, const napi_type_
 // The chain is file handle -> file system -> client context -> connection ->
 // database. Explicitly closing or disconnecting a parent still takes effect at
 // once, and closing a database also closes its open file handles first.
+//
+// Holder state is only read and written on the JS thread.
 
 template<typename T>
 inline void FinalizeSharedHolder(Napi::BasicEnv, std::shared_ptr<T> *shared_holder_ptr) {
@@ -100,8 +103,7 @@ struct duckdb_connection_holder;
 
 struct duckdb_client_context_holder {
   duckdb_client_context client_context;
-  // Null for a client context from a function callback, which has no connection
-  // external to hold.
+  // Null for a callback client context whose connection was not found.
   std::shared_ptr<duckdb_connection_holder> connection_holder;
 
   ~duckdb_client_context_holder() {
@@ -122,8 +124,11 @@ inline const std::shared_ptr<duckdb_client_context_holder> &GetClientContextHold
   return GetSharedHolderFromExternal<duckdb_client_context_holder>(env, ClientContextTypeTag, value, "Invalid client context argument");
 }
 
+// Throws once the client context's connection is disconnected.
+inline const std::shared_ptr<duckdb_client_context_holder> &GetConnectedClientContextHolderFromExternal(Napi::Env env, Napi::Value value);
+
 inline duckdb_client_context GetClientContextFromExternal(Napi::Env env, Napi::Value value) {
-  return GetClientContextHolderFromExternal(env, value)->client_context;
+  return GetConnectedClientContextHolderFromExternal(env, value)->client_context;
 }
 
 inline void FinalizeConfig(Napi::BasicEnv, duckdb_config config) {
@@ -157,13 +162,21 @@ inline duckdb_config_option GetConfigOptionFromExternal(Napi::Env env, Napi::Val
 
 struct duckdb_file_handle_holder;
 
+// close_sync while a connect is in flight defers duckdb_close until the last
+// such connect finishes.
 struct duckdb_database_holder {
   // Null once closed.
   duckdb_database database;
+  // Set by an explicit close, even while duckdb_close is deferred.
+  bool closed = false;
+  uint32_t connects_in_flight = 0;
   // File handles opened through this database and not yet destroyed, so that
   // closing the database can close them first. Each owns a chain of holders
   // leading back here, so none can outlive this holder.
-  std::unordered_set<duckdb_file_handle_holder*> open_file_handles;
+  std::unordered_set<duckdb_file_handle_holder*> open_file_handles {};
+  // Connections made through this database, by connection id, which DuckDB
+  // never reuses within an instance.
+  std::unordered_map<idx_t, std::weak_ptr<duckdb_connection_holder>> connections {};
 
   ~duckdb_database_holder() {
     // duckdb_close is a no-op if already closed
@@ -171,9 +184,26 @@ struct duckdb_database_holder {
   }
 };
 
+// Marks the database closed, and closes it unless a connect is in flight.
+inline void RequestDatabaseClose(duckdb_database_holder *database_holder_ptr) {
+  database_holder_ptr->closed = true;
+  if (database_holder_ptr->connects_in_flight == 0) {
+    // duckdb_close is a no-op if already closed
+    duckdb_close(&database_holder_ptr->database);
+  }
+}
+
+inline void ReleaseDatabaseConnectInFlight(duckdb_database_holder *database_holder_ptr) {
+  database_holder_ptr->connects_in_flight--;
+  if (database_holder_ptr->closed && database_holder_ptr->connects_in_flight == 0) {
+    duckdb_close(&database_holder_ptr->database);
+  }
+}
+
 struct duckdb_connection_holder {
   // Null once disconnected.
   duckdb_connection connection;
+  idx_t connection_id;
   // Kept after an explicit disconnect, because the connection's children can
   // still depend on its database.
   std::shared_ptr<duckdb_database_holder> database_holder;
@@ -181,17 +211,86 @@ struct duckdb_connection_holder {
   ~duckdb_connection_holder() {
     // duckdb_disconnect is a no-op if already disconnected
     duckdb_disconnect(&connection);
+    if (database_holder) {
+      database_holder->connections.erase(connection_id);
+    }
   }
 };
+
+// internal_extra_info may be null.
+template<typename InternalExtraInfo>
+inline Napi::External<std::shared_ptr<duckdb_client_context_holder>> CreateExternalForCallbackClientContext(
+  Napi::Env env,
+  duckdb_client_context client_context,
+  const InternalExtraInfo *internal_extra_info
+) {
+  return CreateExternalForClientContext(env, client_context,
+    internal_extra_info ? internal_extra_info->database_record->FindConnectionHolder(client_context) : nullptr);
+}
 
 inline Napi::External<std::shared_ptr<duckdb_connection_holder>> CreateExternalForConnection(
   Napi::Env env,
   duckdb_connection connection,
+  idx_t connection_id,
   std::shared_ptr<duckdb_database_holder> database_holder
 ) {
-  return CreateExternalForSharedHolder(env, ConnectionTypeTag, std::shared_ptr<duckdb_connection_holder>(
-    new duckdb_connection_holder { connection, std::move(database_holder) }));
+  auto database_holder_ptr = database_holder.get();
+  auto connection_holder = std::shared_ptr<duckdb_connection_holder>(
+    new duckdb_connection_holder { connection, connection_id, std::move(database_holder) });
+  database_holder_ptr->connections[connection_id] = connection_holder;
+  return CreateExternalForSharedHolder(env, ConnectionTypeTag, std::move(connection_holder));
 }
+
+inline const std::shared_ptr<duckdb_client_context_holder> &GetConnectedClientContextHolderFromExternal(Napi::Env env, Napi::Value value) {
+  auto &client_context_holder = GetClientContextHolderFromExternal(env, value);
+  auto &connection_holder = client_context_holder->connection_holder;
+  if (connection_holder && !connection_holder->connection) {
+    throw Napi::Error::New(env, "Connection disconnected");
+  }
+  return client_context_holder;
+}
+
+// The database a function was registered through, for finding the connection of
+// a callback client context by its connection id. Kept in each family's internal
+// extra info, which DuckDB shares with every registered copy of the function and
+// may destroy on any thread, so the database is held weakly.
+//
+// Connection ids are unique only within an instance, so a function registered
+// through more than one database records nothing.
+struct duckdb_function_database_record {
+  std::weak_ptr<duckdb_database_holder> database_holder;
+  bool recorded = false;
+  bool ambiguous = false;
+
+  void Record(const std::shared_ptr<duckdb_database_holder> &database_holder_in) {
+    if (ambiguous) {
+      return;
+    }
+    if (!recorded) {
+      database_holder = database_holder_in;
+      recorded = true;
+      return;
+    }
+    // Compares ownership, so an expired database still counts as different.
+    if (database_holder.owner_before(database_holder_in) || database_holder_in.owner_before(database_holder)) {
+      database_holder.reset();
+      ambiguous = true;
+    }
+  }
+
+  // Null if no connection can be found.
+  std::shared_ptr<duckdb_connection_holder> FindConnectionHolder(duckdb_client_context client_context) const {
+    auto database_holder_locked = database_holder.lock();
+    if (!database_holder_locked) {
+      return nullptr;
+    }
+    auto it = database_holder_locked->connections.find(duckdb_client_context_get_connection_id(client_context));
+    if (it == database_holder_locked->connections.end()) {
+      return nullptr;
+    }
+    return it->second.lock();
+  }
+};
 
 inline const std::shared_ptr<duckdb_connection_holder> &GetConnectionHolderFromExternal(Napi::Env env, Napi::Value value) {
   return GetSharedHolderFromExternal<duckdb_connection_holder>(env, ConnectionTypeTag, value, "Invalid connection argument");
@@ -210,8 +309,10 @@ inline const std::shared_ptr<duckdb_database_holder> &GetDatabaseHolderFromExter
   return GetSharedHolderFromExternal<duckdb_database_holder>(env, DatabaseTypeTag, value, "Invalid database argument");
 }
 
+// Null once closed, even while duckdb_close is deferred.
 inline duckdb_database GetDatabaseFromExternal(Napi::Env env, Napi::Value value) {
-  return GetDatabaseHolderFromExternal(env, value)->database;
+  auto &database_holder = GetDatabaseHolderFromExternal(env, value);
+  return database_holder->closed ? nullptr : database_holder->database;
 }
 
 inline void FinalizeDataChunk(Napi::BasicEnv, duckdb_data_chunk chunk) {
@@ -265,17 +366,18 @@ struct duckdb_file_system_holder {
 // alive, so it can be used, and is finalized, before any of them are. Closing
 // its database explicitly closes it first.
 //
-// A handle opened through a client context from a function callback has no
-// database holder, so it is not closed with its database.
+// A handle opened through a client context without a connection is not closed
+// with its database.
 struct duckdb_file_handle_holder {
   duckdb_file_handle file_handle;
   // Released once the handle is destroyed.
   std::shared_ptr<duckdb_file_system_holder> file_system_holder;
-  // Owned through file_system_holder; null for a callback client context.
+  // Owned through file_system_holder; null if the client context has no
+  // connection.
   duckdb_database_holder *database_holder;
 };
 
-// Null for a file system from a callback client context.
+// Null if the file system's client context has no connection.
 inline duckdb_database_holder *GetDatabaseHolderOfFileSystem(const std::shared_ptr<duckdb_file_system_holder> &file_system_holder) {
   auto &connection_holder = file_system_holder->client_context_holder->connection_holder;
   return connection_holder ? connection_holder->database_holder.get() : nullptr;

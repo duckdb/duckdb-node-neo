@@ -296,6 +296,13 @@ export interface CatalogEntry {
   __duckdb_type: 'duckdb_catalog_entry';
 }
 
+/**
+ * Calls taking a client context throw "Connection disconnected" once its connection
+ * is disconnected. For a context from a function callback, that is the connection
+ * running the query, except if the function was registered through more than one
+ * database, or the query runs through another database handle for the same
+ * instance. Such a context is unchecked; use it only during the callback.
+ */
 export interface ClientContext {
   __duckdb_type: 'duckdb_client_context';
 }
@@ -360,7 +367,7 @@ export interface ExtractedStatements {
 /**
  * Keeps the connection and database it was opened through from being collected, and
  * stays usable if the connection is disconnected. close_sync on the database closes
- * it. A handle opened through a client context from a function callback is not
+ * it. A handle opened through an unchecked client context (see ClientContext) is not
  * closed with its database, and must be closed with file_handle_close_sync first.
  */
 export interface FileHandle {
@@ -372,9 +379,9 @@ export interface FileOpenOptions {
 }
 
 /**
- * Belongs to the connection of the client context it came from. Use after that
- * connection is disconnected can read freed memory; retaining this handle does not
- * extend its lifetime.
+ * file_system_open_sync throws "Connection disconnected" once the connection of its
+ * client context is disconnected, and "Instance closed" once its database is
+ * closed. Unchecked if its client context is (see ClientContext).
  */
 export interface FileSystem {
   __duckdb_type: 'duckdb_file_system';
@@ -934,6 +941,10 @@ export function open(path?: string, config?: Config): Promise<Database>;
 // not exposed: consolidated into open
 
 // DUCKDB_C_API void duckdb_close(duckdb_database *database);
+/**
+ * Closes the database's open file handles first. If a connect is in flight, the
+ * database closes once it finishes, and that connect fails.
+ */
 export function close_sync(database: Database): void;
 
 // DUCKDB_C_API const char *duckdb_library_version(void);
