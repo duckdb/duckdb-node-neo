@@ -2,8 +2,8 @@ import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { expect, suite, test } from 'vitest';
 
-// Without deferring the disconnect these scenarios can crash the process, so
-// they run in a child process, which checks each result itself.
+// Without deferring the disconnect or the destroy these scenarios can crash
+// the process, so they run in a child process, which checks each result itself.
 
 const fixturePath = fileURLToPath(
   new URL('./fixtures/disconnectInFlight.cjs', import.meta.url),
@@ -56,5 +56,8 @@ suite('disconnect while in flight', () => {
   }, testTimeoutMs);
   test('closing the database during a deferred disconnect lets the query complete', async () => {
     await expectSurvives('close_during_deferred_disconnect');
+  }, testTimeoutMs);
+  test('execute prepared completes when its statement is destroyed in flight', async () => {
+    await expectSurvives('execute_prepared_destroyed');
   }, testTimeoutMs);
 });

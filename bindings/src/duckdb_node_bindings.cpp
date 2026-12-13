@@ -2824,8 +2824,8 @@ private:
   Napi::Value destroy_prepare_sync(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto prepared_statement_holder_ptr = GetPreparedStatementHolderFromExternal(env, info[0]);
-    // duckdb_destroy_prepare is a no-op if already destroyed
-    duckdb_destroy_prepare(&prepared_statement_holder_ptr->prepared);
+    // A no-op if already destroyed. Deferred while execute_prepared is in flight.
+    RequestPreparedStatementDestroy(prepared_statement_holder_ptr);
     return env.Undefined();
   }
 

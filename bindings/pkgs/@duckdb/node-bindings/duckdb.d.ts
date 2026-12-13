@@ -1160,6 +1160,11 @@ export function pending_execution_is_finished(pending_state: PendingState): bool
 export function prepare(connection: Connection, query: string): Promise<PreparedStatement>;
 
 // DUCKDB_C_API void duckdb_destroy_prepare(duckdb_prepared_statement *prepared_statement);
+/**
+ * If an execute_prepared or execute_prepared_streaming is in flight, the
+ * statement is destroyed once the last of them finishes, and they complete
+ * normally.
+ */
 export function destroy_prepare_sync(prepared_statement: PreparedStatement): void;
 
 // DUCKDB_C_API const char *duckdb_prepare_error(duckdb_prepared_statement prepared_statement);

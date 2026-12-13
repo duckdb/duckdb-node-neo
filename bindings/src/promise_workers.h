@@ -338,9 +338,20 @@ public:
 
   ExecutePreparedWorker(Napi::Env env, Napi::Value preparedStatementValue)
     : PromiseWorker(env),
+    prepared_statement_holder_ptr_(GetPreparedStatementHolderFromExternal(env, preparedStatementValue)),
     prepared_statement_(GetPreparedStatementFromExternal(env, preparedStatementValue)),
     preparedStatementValueRef_(MakeValueRef(preparedStatementValue))
   {
+    // Defers an explicit destroy until this worker is done.
+    if (prepared_statement_) {
+      prepared_statement_holder_ptr_->in_flight++;
+    }
+  }
+
+  ~ExecutePreparedWorker() {
+    if (prepared_statement_) {
+      ReleasePreparedStatementInFlight(prepared_statement_holder_ptr_);
+    }
   }
 
 protected:
@@ -368,6 +379,8 @@ protected:
 
 private:
 
+  duckdb_prepared_statement_holder *prepared_statement_holder_ptr_;
+  // Null if the prepared statement was already destroyed.
   duckdb_prepared_statement prepared_statement_;
   Napi::Reference<Napi::Value> preparedStatementValueRef_;
   duckdb_result *result_ptr_ = nullptr;
@@ -380,9 +393,20 @@ public:
 
   ExecutePreparedStreamingWorker(Napi::Env env, Napi::Value preparedStatementValue)
     : PromiseWorker(env),
+    prepared_statement_holder_ptr_(GetPreparedStatementHolderFromExternal(env, preparedStatementValue)),
     prepared_statement_(GetPreparedStatementFromExternal(env, preparedStatementValue)),
     preparedStatementValueRef_(MakeValueRef(preparedStatementValue))
   {
+    // Defers an explicit destroy until this worker is done.
+    if (prepared_statement_) {
+      prepared_statement_holder_ptr_->in_flight++;
+    }
+  }
+
+  ~ExecutePreparedStreamingWorker() {
+    if (prepared_statement_) {
+      ReleasePreparedStatementInFlight(prepared_statement_holder_ptr_);
+    }
   }
 
 protected:
@@ -410,6 +434,8 @@ protected:
 
 private:
 
+  duckdb_prepared_statement_holder *prepared_statement_holder_ptr_;
+  // Null if the prepared statement was already destroyed.
   duckdb_prepared_statement prepared_statement_;
   Napi::Reference<Napi::Value> preparedStatementValueRef_;
   duckdb_result *result_ptr_;

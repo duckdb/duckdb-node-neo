@@ -1,5 +1,6 @@
-// Disconnects a connection while workers are still using it on the thread pool.
-// Without deferring the disconnect, these crash the process or fail the workers.
+// Disconnects a connection, or destroys a prepared statement, while workers are
+// still using it on the thread pool. Without deferring the disconnect or the
+// destroy, these crash the process or fail the workers.
 //
 // Run as: node disconnectInFlight.cjs <scenario>, with the bindings package
 // resolvable from the working directory.
@@ -37,7 +38,7 @@ async function expectRejects(label, promise, message) {
   throw new Error(`${label}: resolved, expected "${message}"`);
 }
 
-// Every operation started before the disconnect completes normally.
+// Every operation started before the disconnect or destroy completes normally.
 // Takes the operations already settled, so that one rejecting early is not an
 // unhandled rejection.
 async function expectAllResolve(label, settled) {
@@ -110,6 +111,30 @@ const scenarios = {
         throw new Error('expected one row');
       }
     }
+  },
+  async execute_prepared_destroyed() {
+    const db = await duckdb.open();
+    const connection = await duckdb.connect(db);
+    for (let i = 0; i < iterations; i++) {
+      const prepared = await duckdb.prepare(connection, 'select $1::int as a, $2::varchar as b');
+      duckdb.bind_int32(prepared, 1, 7);
+      duckdb.bind_varchar(prepared, 2, 'hello');
+      // A streaming result stays open on the connection, so run one at a time.
+      const op = i % 2 === 0 ? duckdb.execute_prepared(prepared) : duckdb.execute_prepared_streaming(prepared);
+      duckdb.destroy_prepare_sync(prepared);
+      // The statement reads as destroyed at once, even while the destroy is
+      // deferred.
+      expectThrows('pending after destroy', () => duckdb.pending_prepared(prepared),
+        'Failed to create pending result: prepared statement destroyed');
+      const [result] = await expectAllResolve('execute prepared', Promise.allSettled([op]));
+      const chunk = await duckdb.fetch_chunk(result);
+      if (duckdb.data_chunk_get_size(chunk) !== 1) {
+        throw new Error('expected one row');
+      }
+      duckdb.destroy_result_sync(result);
+    }
+    duckdb.disconnect_sync(connection);
+    duckdb.close_sync(db);
   },
 };
 

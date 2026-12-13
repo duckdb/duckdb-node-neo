@@ -704,32 +704,56 @@ inline duckdb_pending_result GetPendingResultFromExternal(Napi::Env env, Napi::V
   return pending_result_holder_ptr->pending_result;
 }
 
-typedef struct {
+// A prepared statement can be destroyed explicitly while execute_prepared is
+// still using it on a worker thread. The worker counts itself in in_flight; an
+// explicit destroy then only sets destroy_requested, and the last worker to
+// finish destroys it. Both fields are only touched on the JS thread.
+struct duckdb_prepared_statement_holder {
   duckdb_prepared_statement prepared;
-} duckdb_prepared_statement_holder;
+  uint32_t in_flight;
+  bool destroy_requested;
+};
 
-inline duckdb_prepared_statement_holder *CreatePreparedStatementHolder(duckdb_prepared_statement prepared) {
-  auto prepared_statement_holder_ptr = reinterpret_cast<duckdb_prepared_statement_holder*>(duckdb_malloc(sizeof(duckdb_prepared_statement_holder)));
-  prepared_statement_holder_ptr->prepared = prepared;
-  return prepared_statement_holder_ptr;
+inline void RequestPreparedStatementDestroy(duckdb_prepared_statement_holder *prepared_statement_holder_ptr) {
+  prepared_statement_holder_ptr->destroy_requested = true;
+  if (prepared_statement_holder_ptr->in_flight == 0) {
+    // duckdb_destroy_prepare is a no-op if already destroyed
+    duckdb_destroy_prepare(&prepared_statement_holder_ptr->prepared);
+  }
+}
+
+inline void ReleasePreparedStatementInFlight(duckdb_prepared_statement_holder *prepared_statement_holder_ptr) {
+  prepared_statement_holder_ptr->in_flight--;
+  if (prepared_statement_holder_ptr->destroy_requested && prepared_statement_holder_ptr->in_flight == 0) {
+    duckdb_destroy_prepare(&prepared_statement_holder_ptr->prepared);
+  }
 }
 
 inline void FinalizePreparedStatementHolder(Napi::BasicEnv, duckdb_prepared_statement_holder *prepared_statement_holder_ptr) {
+  // A worker's reference keeps the external alive, so this only runs with a
+  // worker in flight when the env tears down. The worker may still be using
+  // the prepared statement on its thread, so leak it rather than destroy it.
+  if (prepared_statement_holder_ptr->in_flight > 0) {
+    return;
+  }
   // duckdb_destroy_prepare is a no-op if already destroyed
   duckdb_destroy_prepare(&prepared_statement_holder_ptr->prepared);
-  duckdb_free(prepared_statement_holder_ptr);
+  delete prepared_statement_holder_ptr;
 }
 
 inline Napi::External<duckdb_prepared_statement_holder> CreateExternalForPreparedStatement(Napi::Env env, duckdb_prepared_statement prepared_statement) {
-  return CreateExternal<duckdb_prepared_statement_holder>(env, PreparedStatementTypeTag, CreatePreparedStatementHolder(prepared_statement), FinalizePreparedStatementHolder);
+  auto prepared_statement_holder_ptr = new duckdb_prepared_statement_holder { prepared_statement, 0, false };
+  return CreateExternal<duckdb_prepared_statement_holder>(env, PreparedStatementTypeTag, prepared_statement_holder_ptr, FinalizePreparedStatementHolder);
 }
 
 inline duckdb_prepared_statement_holder *GetPreparedStatementHolderFromExternal(Napi::Env env, Napi::Value value) {
   return GetDataFromExternal<duckdb_prepared_statement_holder>(env, PreparedStatementTypeTag, value, "Invalid prepared statement argument");
 }
 
+// Null once destroyed, even while the destroy is deferred.
 inline duckdb_prepared_statement GetPreparedStatementFromExternal(Napi::Env env, Napi::Value value) {
-  return GetPreparedStatementHolderFromExternal(env, value)->prepared;
+  auto prepared_statement_holder_ptr = GetPreparedStatementHolderFromExternal(env, value);
+  return prepared_statement_holder_ptr->destroy_requested ? nullptr : prepared_statement_holder_ptr->prepared;
 }
 
 // A result can be destroyed explicitly while fetch_chunk is still using it on a
