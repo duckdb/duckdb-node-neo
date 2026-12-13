@@ -52,6 +52,25 @@ describe('connection', () => {
     // ensure double-disconnect doesn't break anything
     connection.disconnectSync();
   });
+  test('disconnecting while work is in flight lets it finish', async () => {
+    const instance = await DuckDBInstance.create();
+    try {
+      // Repeated, because each attempt races the thread pool.
+      for (let i = 0; i < 20; i++) {
+        const connection = await instance.connect();
+        const prepared = await connection.prepare('select $1::int as num');
+        prepared.bindInteger(1, 7);
+        // disconnectSync destroys the tracked statement while it runs.
+        const running = prepared.run();
+        const querying = connection.run('select 42 as num');
+        connection.disconnectSync();
+        assert.deepEqual(await (await running).getRows(), [[7]]);
+        assert.deepEqual(await (await querying).getRows(), [[42]]);
+      }
+    } finally {
+      instance.closeSync();
+    }
+  });
   test('client context', async () => {
     await withConnection(async (connection) => {
       const clientContext = connection.clientContext;

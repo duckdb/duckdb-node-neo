@@ -57,6 +57,9 @@ suite('disconnect while in flight', () => {
   test('closing the database during a deferred disconnect lets the query complete', async () => {
     await expectSurvives('close_during_deferred_disconnect');
   }, testTimeoutMs);
+  test('callback client contexts throw during a deferred disconnect', async () => {
+    await expectSurvives('callback_context_during_deferred_disconnect');
+  }, testTimeoutMs);
   test('execute prepared completes when its statement is destroyed in flight', async () => {
     await expectSurvives('execute_prepared_destroyed');
   }, testTimeoutMs);

@@ -112,6 +112,42 @@ const scenarios = {
       }
     }
   },
+  // The query's callbacks run after disconnect_sync returns, while the
+  // disconnect is deferred.
+  async callback_context_during_deferred_disconnect() {
+    const db = await duckdb.open();
+    const bigint = duckdb.create_logical_type(duckdb.Type.BIGINT);
+    for (let i = 0; i < iterations; i++) {
+      const connection = await duckdb.connect(db);
+      const messages = [];
+      const scalar_function = duckdb.create_scalar_function();
+      duckdb.scalar_function_set_name(scalar_function, 'context_scalar');
+      duckdb.scalar_function_set_return_type(scalar_function, bigint);
+      duckdb.scalar_function_set_bind(scalar_function, (info) => {
+        const client_context = duckdb.scalar_function_get_client_context(info);
+        try {
+          duckdb.client_context_get_connection_id(client_context);
+          messages.push('no error');
+        } catch (e) {
+          messages.push(e.message);
+        }
+      });
+      duckdb.scalar_function_set_function(scalar_function, (_info, input, output) => {
+        const n = duckdb.data_chunk_get_size(input);
+        const data = duckdb.vector_get_data(output, 8 * n);
+        new BigInt64Array(data.buffer, data.byteOffset, n).fill(1n);
+      });
+      duckdb.register_scalar_function(connection, scalar_function);
+      duckdb.destroy_scalar_function_sync(scalar_function);
+      const ops = [duckdb.query(connection, 'select context_scalar()')];
+      duckdb.disconnect_sync(connection);
+      await expectAllResolve('query', Promise.allSettled(ops));
+      if (messages.join() !== 'Connection disconnected') {
+        throw new Error(`callback context: got "${messages.join()}", expected "Connection disconnected"`);
+      }
+    }
+    duckdb.close_sync(db);
+  },
   async execute_prepared_destroyed() {
     const db = await duckdb.open();
     const connection = await duckdb.connect(db);
