@@ -1376,6 +1376,80 @@ from `DuckDBInstance.fromCache`. Then use the file system only during the
 callback, and close its handles before the instance closes, or the
 process can crash.
 
+### Copy Functions
+
+```ts
+import {
+  DuckDBCopyFunction,
+  DuckDBFileHandle,
+  FileFlag,
+} from '@duckdb/node-api';
+
+connection.registerCopyFunction(
+  DuckDBCopyFunction.create({
+    name: 'tsv',
+    globalInitFunction: (info) => {
+      const file = info.clientContext.fileSystem.openSync(
+        info.filePath,
+        [FileFlag.WRITE, FileFlag.CREATE]
+      );
+      info.setGlobalState({ file });
+    },
+    sinkFunction: (info, input) => {
+      const { file } = info.globalState as { file: DuckDBFileHandle };
+      const text = input
+        .getRows()
+        .map((row) => row.join('\t') + '\n')
+        .join('');
+      file.writeSync(new TextEncoder().encode(text));
+    },
+    finalizeFunction: (info) => {
+      const { file } = info.globalState as { file: DuckDBFileHandle };
+      file.closeSync();
+    },
+  })
+);
+await connection.run(
+  `copy (select 1 as a, 'x' as b) to 'out.tsv' (format tsv)`
+);
+// out.tsv: '1\tx\n'
+```
+
+A copy function adds a format to `COPY ... TO`, `COPY ... FROM`, or both.
+For `COPY ... TO`, the bind function runs once per statement and can read
+the columns' types and the statement's `options`. Global init runs once
+per output file and sets the state that the file's sink and finalize
+calls share. The sink function gets each chunk of rows, which is valid
+only during the call, and finalize runs once the file's rows are in, also
+when there were none. With `PARTITION_BY`, each partition's file gets its
+own global init and finalize. Bind, global init, and finalize are
+optional. When the COPY fails, finalize does not run, so a file handle
+opened in global init stays open until it is collected or its instance
+closes.
+
+Write only to `filePath`. When the target file already exists, it is a
+temporary path, and DuckDB renames the file into place after finalize.
+With `PARTITION_BY`, it is a generated path inside the partition's
+directory.
+
+`options` is a STRUCT with one entry per option, keyed by the upper-cased
+option name, or `null` when there are none. Values in parentheses are a
+LIST when they share a type, and a tuple when they do not.
+
+For `COPY ... FROM`, set `copyFromFunction` to a table function. It gets
+the file path as its one VARCHAR parameter, and the COPY options as named
+parameters, so declare each option it accepts with `namedParameterTypes`.
+Instead of adding result columns, its bind function reads the target
+table's columns with `resultColumnCount`, `getResultColumnName`, and
+`getResultColumnType`. The table function is copied when it is set, so
+set it up fully first.
+
+Registering copies the function into the instance, so it can be destroyed
+afterwards, for example by declaring it with `using`. A copy function
+needs a name, and a sink function or a `copyFromFunction`. Registering a
+name that is already a format, including a built-in one such as `csv`,
+does nothing: the existing format stays.
+
 ### Extract Statements
 
 ```ts

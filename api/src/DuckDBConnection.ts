@@ -5,6 +5,7 @@ import {
   DuckDBConfigOption,
   DuckDBConfigOptionSetting,
 } from './DuckDBConfigOption';
+import { DuckDBCopyFunction } from './DuckDBCopyFunction';
 import { DuckDBExtractedStatements } from './DuckDBExtractedStatements';
 import { DuckDBFileSystem } from './DuckDBFileSystem';
 import { DuckDBInstance } from './DuckDBInstance';
@@ -343,6 +344,17 @@ export class DuckDBConnection {
     duckdb.register_scalar_function(
       this.connection,
       scalarFunction.scalar_function
+    );
+  }
+  /**
+   * Throws if the function has no name, or has neither a sink nor a COPY
+   * FROM table function. Does nothing if the name is already a format,
+   * even a built-in one such as `csv`.
+   */
+  public registerCopyFunction(copyFunction: DuckDBCopyFunction) {
+    duckdb.register_copy_function(
+      this.connection,
+      copyFunction.copy_function
     );
   }
   /**
