@@ -176,3 +176,38 @@ suite('callback client contexts without a connection', () => {
     }
   });
 });
+
+suite('closing while a connect is in flight', () => {
+  test('still closes the database once the connect is done', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'duckdb-lifetime-guards-'));
+    try {
+      // The cache reuses an instance until all its handles close, and connection
+      // ids count up within an instance, so a repeated id shows it was closed.
+      const cache = duckdb.create_instance_cache();
+      const db_path = path.join(dir, 'deferred.db');
+      const connectionId = async (db: duckdb.Database) => {
+        const connection = await duckdb.connect(db);
+        const id = duckdb.client_context_get_connection_id(
+          duckdb.connection_get_client_context(connection),
+        );
+        duckdb.disconnect_sync(connection);
+        return id;
+      };
+
+      const db = await duckdb.get_or_create_from_cache(cache, db_path);
+      const first_id = await connectionId(db);
+      const connecting = duckdb.connect(db);
+      duckdb.close_sync(db);
+      await expect(connecting).rejects.toThrow('Failed to connect: instance closed');
+
+      const reopened = await duckdb.get_or_create_from_cache(cache, db_path);
+      try {
+        expect(await connectionId(reopened)).toBe(first_id);
+      } finally {
+        duckdb.close_sync(reopened);
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
