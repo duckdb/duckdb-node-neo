@@ -1368,10 +1368,13 @@ handle stays usable after its connection disconnects, until it is closed
 or its instance closes, which closes it. Declare it with `using`, or call
 `closeSync()`.
 
-In a registered function's callback, use `clientContext.fileSystem`. That
-file system and the handles opened through it are not checked: use the
-file system only during the callback, and close those handles before the
-instance closes, or the process can crash.
+In a registered function's callback, use `clientContext.fileSystem`. It
+belongs to the connection running the query. It is unchecked if the
+function was registered through more than one instance object, or the
+query runs through another instance object for the same database, as
+from `DuckDBInstance.fromCache`. Then use the file system only during the
+callback, and close its handles before the instance closes, or the
+process can crash.
 
 ### Extract Statements
 

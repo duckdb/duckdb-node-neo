@@ -6,7 +6,6 @@ import {
   DuckDBConfigOptionSetting,
 } from './DuckDBConfigOption';
 import { DuckDBExtractedStatements } from './DuckDBExtractedStatements';
-import type { DuckDBFileHandle } from './DuckDBFileHandle';
 import { DuckDBFileSystem } from './DuckDBFileSystem';
 import { DuckDBInstance } from './DuckDBInstance';
 import { DuckDBMaterializedResult } from './DuckDBMaterializedResult';
@@ -23,7 +22,11 @@ import { DuckDBValue } from './values';
 export class DuckDBConnection {
   private readonly connection: duckdb.Connection;
   private readonly preparedStatements: DuckDBPreparedStatementWeakRefCollection;
-  private readonly instance: DuckDBInstance;
+  /**
+   * Keeps the instance reachable.
+   * @internal
+   */
+  readonly instance: DuckDBInstance;
   private disconnected = false;
   private cachedClientContext: DuckDBClientContext | undefined;
   /** @internal */
@@ -61,6 +64,7 @@ export class DuckDBConnection {
    * disconnected.
    */
   public getClientContext(): DuckDBClientContext {
+    // A cached client context makes no native call, so check here.
     this.assertConnected();
     this.cachedClientContext ??= new DuckDBClientContext(
       duckdb.connection_get_client_context(this.connection),
@@ -73,15 +77,6 @@ export class DuckDBConnection {
     if (this.disconnected) {
       throw new Error('Connection disconnected');
     }
-  }
-  /** @internal */
-  assertCanOpenFiles() {
-    this.assertConnected();
-    this.instance.assertOpen();
-  }
-  /** @internal */
-  trackFileHandle(fileHandle: DuckDBFileHandle) {
-    this.instance.trackFileHandle(fileHandle);
   }
   public interrupt() {
     duckdb.interrupt(this.connection);
