@@ -20,30 +20,31 @@
 // struct behind each differs per family and is reinterpret_cast with no check, so
 // each family tags its own; see the note in type_tags.h.
 //
-// None of these is ever created explicitly; all are passed in to callbacks.
+// None of these is ever created explicitly; all are passed in to callbacks, and
+// throw once the callback returns (see "Callback scopes" in externals.h).
 
-inline Napi::External<_duckdb_bind_info> CreateExternalForTableFunctionBindInfo(Napi::Env env, duckdb_bind_info bind_info) {
-  return CreateExternalWithoutFinalizer<_duckdb_bind_info>(env, TableFunctionBindInfoTypeTag, bind_info);
+inline Napi::External<duckdb_callback_handle_holder<duckdb_bind_info>> CreateExternalForTableFunctionBindInfo(Napi::Env env, duckdb_bind_info bind_info, const DuckDBCallbackScope &callback_scope) {
+  return CreateExternalForCallbackHandle(env, TableFunctionBindInfoTypeTag, bind_info, callback_scope);
 }
 
 inline duckdb_bind_info GetTableFunctionBindInfoFromExternal(Napi::Env env, Napi::Value value) {
-  return GetDataFromExternal<_duckdb_bind_info>(env, TableFunctionBindInfoTypeTag, value, "Invalid table function bind info argument");
+  return GetCallbackInfoFromExternal<duckdb_bind_info>(env, TableFunctionBindInfoTypeTag, value, "Invalid table function bind info argument");
 }
 
-inline Napi::External<_duckdb_init_info> CreateExternalForTableFunctionInitInfo(Napi::Env env, duckdb_init_info init_info) {
-  return CreateExternalWithoutFinalizer<_duckdb_init_info>(env, TableFunctionInitInfoTypeTag, init_info);
+inline Napi::External<duckdb_callback_handle_holder<duckdb_init_info>> CreateExternalForTableFunctionInitInfo(Napi::Env env, duckdb_init_info init_info, const DuckDBCallbackScope &callback_scope) {
+  return CreateExternalForCallbackHandle(env, TableFunctionInitInfoTypeTag, init_info, callback_scope);
 }
 
 inline duckdb_init_info GetTableFunctionInitInfoFromExternal(Napi::Env env, Napi::Value value) {
-  return GetDataFromExternal<_duckdb_init_info>(env, TableFunctionInitInfoTypeTag, value, "Invalid table function init info argument");
+  return GetCallbackInfoFromExternal<duckdb_init_info>(env, TableFunctionInitInfoTypeTag, value, "Invalid table function init info argument");
 }
 
-inline Napi::External<_duckdb_function_info> CreateExternalForTableFunctionInfo(Napi::Env env, duckdb_function_info function_info) {
-  return CreateExternalWithoutFinalizer<_duckdb_function_info>(env, TableFunctionInfoTypeTag, function_info);
+inline Napi::External<duckdb_callback_handle_holder<duckdb_function_info>> CreateExternalForTableFunctionInfo(Napi::Env env, duckdb_function_info function_info, const DuckDBCallbackScope &callback_scope) {
+  return CreateExternalForCallbackHandle(env, TableFunctionInfoTypeTag, function_info, callback_scope);
 }
 
 inline duckdb_function_info GetTableFunctionInfoFromExternal(Napi::Env env, Napi::Value value) {
-  return GetDataFromExternal<_duckdb_function_info>(env, TableFunctionInfoTypeTag, value, "Invalid table function info argument");
+  return GetCallbackInfoFromExternal<duckdb_function_info>(env, TableFunctionInfoTypeTag, value, "Invalid table function info argument");
 }
 
 // Callbacks
@@ -60,10 +61,11 @@ struct TableFunctionBindCallbackTraits {
   }
 
   static void Call(Napi::Env env, Napi::Function callback, const Payload &payload) {
+    DuckDBCallbackScope callback_scope;
     callback.Call(
       env.Undefined(),
       {
-        CreateExternalForTableFunctionBindInfo(env, payload)
+        CreateExternalForTableFunctionBindInfo(env, payload, callback_scope)
       }
     );
   }
@@ -81,10 +83,11 @@ struct TableFunctionInitCallbackTraits {
   }
 
   static void Call(Napi::Env env, Napi::Function callback, const Payload &payload) {
+    DuckDBCallbackScope callback_scope;
     callback.Call(
       env.Undefined(),
       {
-        CreateExternalForTableFunctionInitInfo(env, payload)
+        CreateExternalForTableFunctionInitInfo(env, payload, callback_scope)
       }
     );
   }
@@ -102,10 +105,11 @@ struct TableFunctionLocalInitCallbackTraits {
   }
 
   static void Call(Napi::Env env, Napi::Function callback, const Payload &payload) {
+    DuckDBCallbackScope callback_scope;
     callback.Call(
       env.Undefined(),
       {
-        CreateExternalForTableFunctionInitInfo(env, payload)
+        CreateExternalForTableFunctionInitInfo(env, payload, callback_scope)
       }
     );
   }
@@ -126,11 +130,12 @@ struct TableFunctionMainCallbackTraits {
   }
 
   static void Call(Napi::Env env, Napi::Function callback, const Payload &payload) {
+    DuckDBCallbackScope callback_scope;
     callback.Call(
       env.Undefined(),
       {
-        CreateExternalForTableFunctionInfo(env, payload.info),
-        CreateExternalForDataChunkWithoutFinalizer(env, payload.output)
+        CreateExternalForTableFunctionInfo(env, payload.info, callback_scope),
+        CreateExternalForCallbackDataChunk(env, payload.output, callback_scope)
       }
     );
   }

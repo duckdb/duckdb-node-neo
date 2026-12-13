@@ -35,6 +35,9 @@
 //   static const char *ResourceName();
 //   static void Call(Napi::Env, Napi::Function, const Payload &);
 //   static void SetError(const Payload &, const char *message);
+//
+// Call wraps the info, data chunks and vectors it passes in a
+// DuckDBCallbackScope (see externals.h), so they throw once it returns.
 
 // One in-flight call, allocated by the calling DuckDB thread and freed by it once
 // the dispatch below has signalled.

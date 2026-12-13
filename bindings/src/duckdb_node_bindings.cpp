@@ -1961,13 +1961,14 @@ private:
   // function data_chunk_get_vector(chunk: DataChunk, column_index: number): Vector
   Napi::Value data_chunk_get_vector(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto chunk = GetDataChunkFromExternal(env, info[0]);
+    const std::shared_ptr<duckdb_callback_scope> *scope;
+    auto chunk = GetDataChunkFromExternal(env, info[0], &scope);
     auto column_index = info[1].As<Napi::Number>().Uint32Value();
     auto vector = duckdb_data_chunk_get_vector(chunk, column_index);
     if (!vector) {
       ThrowIndexOutOfRange(env, column_index, duckdb_data_chunk_get_column_count(chunk), "column");
     }
-    return CreateExternalForVectorWithoutFinalizer(env, vector);
+    return CreateExternalForChildVector(env, vector, scope);
   }
 
   // DUCKDB_C_API idx_t duckdb_data_chunk_get_size(duckdb_data_chunk chunk);
@@ -5322,9 +5323,10 @@ private:
   // function list_vector_get_child(vector: Vector): Vector
   Napi::Value list_vector_get_child(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto vector = GetVectorFromExternal(env, info[0]);
+    const std::shared_ptr<duckdb_callback_scope> *scope;
+    auto vector = GetVectorFromExternal(env, info[0], &scope);
     auto child = duckdb_list_vector_get_child(vector);
-    return CreateExternalForVectorWithoutFinalizer(env, child);
+    return CreateExternalForChildVector(env, child, scope);
   }
 
   // DUCKDB_C_API idx_t duckdb_list_vector_get_size(duckdb_vector vector);
@@ -5360,7 +5362,8 @@ private:
   // function struct_vector_get_child(vector: Vector, index: number): Vector
   Napi::Value struct_vector_get_child(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto vector = GetVectorFromExternal(env, info[0]);
+    const std::shared_ptr<duckdb_callback_scope> *scope;
+    auto vector = GetVectorFromExternal(env, info[0], &scope);
     auto index = info[1].As<Napi::Number>().Uint32Value();
     // Deliberately not bounds-checked, unlike the other indexed accessors. A
     // vector does not carry a child count, so the check would have to
@@ -5371,16 +5374,17 @@ private:
     // unreachable from the api package, whose only call site walks
     // 0..struct_type_child_count.
     auto child = duckdb_struct_vector_get_child(vector, index);
-    return CreateExternalForVectorWithoutFinalizer(env, child);
+    return CreateExternalForChildVector(env, child, scope);
   }
 
   // DUCKDB_C_API duckdb_vector duckdb_array_vector_get_child(duckdb_vector vector);
   // function array_vector_get_child(vector: Vector): Vector
   Napi::Value array_vector_get_child(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto vector = GetVectorFromExternal(env, info[0]);
+    const std::shared_ptr<duckdb_callback_scope> *scope;
+    auto vector = GetVectorFromExternal(env, info[0], &scope);
     auto child = duckdb_array_vector_get_child(vector);
-    return CreateExternalForVectorWithoutFinalizer(env, child);
+    return CreateExternalForChildVector(env, child, scope);
   }
 
   // DUCKDB_C_API void duckdb_slice_vector(duckdb_vector vector, duckdb_selection_vector sel, idx_t len);

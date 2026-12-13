@@ -853,7 +853,8 @@ export function copy_function_global_init_set_global_state(init_info: CopyFuncti
 
 // DUCKDB_C_API void duckdb_copy_function_set_sink(duckdb_copy_function copy_function, duckdb_copy_function_sink_t function);
 /**
- * The chunk belongs to DuckDB and is only valid during the call.
+ * The chunk belongs to DuckDB. It, and every vector taken from it, throws once
+ * the call returns.
  */
 export function copy_function_set_sink(copy_function: CopyFunction, func: CopyFunctionSinkFunction): void;
 
@@ -1418,6 +1419,10 @@ export function scalar_function_set_bind_data(info: ScalarFunctionBindInfo, bind
 export function scalar_function_bind_set_error(bind_info: ScalarFunctionBindInfo, error: string): void;
 
 // DUCKDB_C_API void duckdb_scalar_function_set_function(duckdb_scalar_function scalar_function, duckdb_scalar_function_t function);
+/**
+ * The input chunk and output vector belong to DuckDB. They, and every vector
+ * taken from them, throw once the call returns.
+ */
 export function scalar_function_set_function(scalar_function: ScalarFunction, func: ScalarFunctionMainFunction): void;
 
 // DUCKDB_C_API duckdb_state duckdb_register_scalar_function(duckdb_connection con, duckdb_scalar_function scalar_function);
@@ -1504,6 +1509,10 @@ export function table_function_set_init(table_function: TableFunction, func: Tab
 export function table_function_set_local_init(table_function: TableFunction, func: TableFunctionInitFunction): void;
 
 // DUCKDB_C_API void duckdb_table_function_set_function(duckdb_table_function table_function, duckdb_table_function_t function);
+/**
+ * The output chunk belongs to DuckDB. It, and every vector taken from it,
+ * throws once the call returns.
+ */
 export function table_function_set_function(table_function: TableFunction, func: TableFunctionMainFunction): void;
 
 // DUCKDB_C_API void duckdb_table_function_supports_projection_pushdown(duckdb_table_function table_function, bool pushdown);

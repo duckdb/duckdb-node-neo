@@ -60,6 +60,107 @@ const std::shared_ptr<T> &GetSharedHolderFromExternal(Napi::Env env, const napi_
   return *GetDataFromExternal<std::shared_ptr<T>>(env, type_tag, value, error_message);
 }
 
+// Callback scopes
+//
+// The info objects, data chunks and vectors passed to a callback are valid only
+// while it runs. Each call makes one scope, shared with the externals it passes
+// and with the vectors taken from them, and ends it when the JS callback returns
+// or throws. An external used after that throws. Both happen on the JS thread.
+//
+// Buffers read from those vectors need no guard: this addon builds without
+// external buffers, so they are copies.
+
+struct duckdb_callback_scope {
+  bool ended = false;
+};
+
+// Ends its scope when destroyed, including when the callback throws.
+class DuckDBCallbackScope {
+public:
+  DuckDBCallbackScope() : scope(std::make_shared<duckdb_callback_scope>()) {}
+  ~DuckDBCallbackScope() {
+    scope->ended = true;
+  }
+  DuckDBCallbackScope(const DuckDBCallbackScope &) = delete;
+  DuckDBCallbackScope &operator=(const DuckDBCallbackScope &) = delete;
+
+  const std::shared_ptr<duckdb_callback_scope> scope;
+};
+
+template<typename T>
+struct duckdb_callback_handle_holder {
+  T handle;
+  std::shared_ptr<duckdb_callback_scope> scope;
+};
+
+template<typename T>
+inline void FinalizeCallbackHandleHolder(Napi::BasicEnv, duckdb_callback_handle_holder<T> *holder_ptr) {
+  delete holder_ptr;
+}
+
+template<typename T>
+Napi::External<duckdb_callback_handle_holder<T>> CreateExternalForCallbackHandle(
+  Napi::Env env,
+  const napi_type_tag &type_tag,
+  T handle,
+  const std::shared_ptr<duckdb_callback_scope> &scope
+) {
+  return CreateExternal<duckdb_callback_handle_holder<T>>(env, type_tag,
+    new duckdb_callback_handle_holder<T> { handle, scope }, FinalizeCallbackHandleHolder<T>);
+}
+
+template<typename T>
+Napi::External<duckdb_callback_handle_holder<T>> CreateExternalForCallbackHandle(
+  Napi::Env env,
+  const napi_type_tag &type_tag,
+  T handle,
+  const DuckDBCallbackScope &callback_scope
+) {
+  return CreateExternalForCallbackHandle(env, type_tag, handle, callback_scope.scope);
+}
+
+template<typename T>
+T GetCallbackInfoFromExternal(Napi::Env env, const napi_type_tag &type_tag, Napi::Value value, const char *error_message) {
+  auto holder_ptr = GetDataFromExternal<duckdb_callback_handle_holder<T>>(env, type_tag, value, error_message);
+  if (holder_ptr->scope->ended) {
+    throw Napi::Error::New(env, "Callback info used after its callback returned");
+  }
+  return holder_ptr->handle;
+}
+
+// For data chunks and vectors, which come either from a callback, under
+// callback_type_tag, or from elsewhere, under type_tag. If scope_out is given, it
+// is set to the callback's scope, or to null.
+template<typename T>
+T GetPossiblyCallbackHandleFromExternal(
+  Napi::Env env,
+  const napi_type_tag &type_tag,
+  const napi_type_tag &callback_type_tag,
+  Napi::Value value,
+  const char *error_message,
+  const char *ended_message,
+  const std::shared_ptr<duckdb_callback_scope> **scope_out
+) {
+  auto external = value.As<Napi::External<void>>();
+  if (external.CheckTypeTag(&type_tag)) {
+    if (scope_out) {
+      *scope_out = nullptr;
+    }
+    return static_cast<T>(external.Data());
+  }
+  if (!external.CheckTypeTag(&callback_type_tag)) {
+    throw Napi::Error::New(env, error_message);
+  }
+  auto holder_ptr = static_cast<duckdb_callback_handle_holder<T>*>(external.Data());
+  if (holder_ptr->scope->ended) {
+    throw Napi::Error::New(env, ended_message);
+  }
+  if (scope_out) {
+    *scope_out = &holder_ptr->scope;
+  }
+  return holder_ptr->handle;
+}
+
 inline void FinalizeAppender(Napi::BasicEnv, duckdb_appender appender) {
   if (appender) {
     duckdb_appender_destroy(&appender);
@@ -326,12 +427,22 @@ inline Napi::External<_duckdb_data_chunk> CreateExternalForDataChunk(Napi::Env e
   return CreateExternal<_duckdb_data_chunk>(env, DataChunkTypeTag, chunk, FinalizeDataChunk);
 }
 
-inline Napi::External<_duckdb_data_chunk> CreateExternalForDataChunkWithoutFinalizer(Napi::Env env, duckdb_data_chunk chunk) {
-  return CreateExternalWithoutFinalizer<_duckdb_data_chunk>(env, DataChunkTypeTag, chunk);
+inline Napi::External<duckdb_callback_handle_holder<duckdb_data_chunk>> CreateExternalForCallbackDataChunk(
+  Napi::Env env,
+  duckdb_data_chunk chunk,
+  const DuckDBCallbackScope &callback_scope
+) {
+  return CreateExternalForCallbackHandle(env, CallbackDataChunkTypeTag, chunk, callback_scope);
 }
 
-inline duckdb_data_chunk GetDataChunkFromExternal(Napi::Env env, Napi::Value value) {
-  return GetDataFromExternal<_duckdb_data_chunk>(env, DataChunkTypeTag, value, "Invalid data chunk argument");
+// Throws if the chunk was passed to a callback that has returned.
+inline duckdb_data_chunk GetDataChunkFromExternal(
+  Napi::Env env,
+  Napi::Value value,
+  const std::shared_ptr<duckdb_callback_scope> **scope_out = nullptr
+) {
+  return GetPossiblyCallbackHandleFromExternal<duckdb_data_chunk>(env, DataChunkTypeTag, CallbackDataChunkTypeTag, value,
+    "Invalid data chunk argument", "Data chunk used after its callback returned", scope_out);
 }
 
 inline void FinalizeExtractedStatements(Napi::BasicEnv, duckdb_extracted_statements extracted_statements) {
@@ -691,6 +802,33 @@ inline Napi::External<_duckdb_vector> CreateExternalForVectorWithoutFinalizer(Na
   return CreateExternalWithoutFinalizer<_duckdb_vector>(env, VectorTypeTag, vector);
 }
 
-inline duckdb_vector GetVectorFromExternal(Napi::Env env, Napi::Value value) {
-  return GetDataFromExternal<_duckdb_vector>(env, VectorTypeTag, value, "Invalid vector argument");
+inline Napi::External<duckdb_callback_handle_holder<duckdb_vector>> CreateExternalForCallbackVector(
+  Napi::Env env,
+  duckdb_vector vector,
+  const std::shared_ptr<duckdb_callback_scope> &scope
+) {
+  return CreateExternalForCallbackHandle(env, CallbackVectorTypeTag, vector, scope);
+}
+
+// A vector belonging to a data chunk or to another vector, in the callback scope
+// of its parent if it has one.
+inline Napi::Value CreateExternalForChildVector(
+  Napi::Env env,
+  duckdb_vector vector,
+  const std::shared_ptr<duckdb_callback_scope> *scope
+) {
+  if (scope) {
+    return CreateExternalForCallbackVector(env, vector, *scope);
+  }
+  return CreateExternalForVectorWithoutFinalizer(env, vector);
+}
+
+// Throws if the vector came from a callback that has returned.
+inline duckdb_vector GetVectorFromExternal(
+  Napi::Env env,
+  Napi::Value value,
+  const std::shared_ptr<duckdb_callback_scope> **scope_out = nullptr
+) {
+  return GetPossiblyCallbackHandleFromExternal<duckdb_vector>(env, VectorTypeTag, CallbackVectorTypeTag, value,
+    "Invalid vector argument", "Vector used after its callback returned", scope_out);
 }

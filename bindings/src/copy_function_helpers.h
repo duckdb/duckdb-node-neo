@@ -26,38 +26,39 @@
 // gets its own tag so that passing the wrong info to an accessor throws instead
 // of being reinterpret_cast.
 //
-// None of these is ever created explicitly; all are passed in to callbacks.
+// None of these is ever created explicitly; all are passed in to callbacks, and
+// throw once the callback returns (see "Callback scopes" in externals.h).
 
-inline Napi::External<_duckdb_copy_function_bind_info> CreateExternalForCopyFunctionBindInfo(Napi::Env env, duckdb_copy_function_bind_info bind_info) {
-  return CreateExternalWithoutFinalizer<_duckdb_copy_function_bind_info>(env, CopyFunctionBindInfoTypeTag, bind_info);
+inline Napi::External<duckdb_callback_handle_holder<duckdb_copy_function_bind_info>> CreateExternalForCopyFunctionBindInfo(Napi::Env env, duckdb_copy_function_bind_info bind_info, const DuckDBCallbackScope &callback_scope) {
+  return CreateExternalForCallbackHandle(env, CopyFunctionBindInfoTypeTag, bind_info, callback_scope);
 }
 
 inline duckdb_copy_function_bind_info GetCopyFunctionBindInfoFromExternal(Napi::Env env, Napi::Value value) {
-  return GetDataFromExternal<_duckdb_copy_function_bind_info>(env, CopyFunctionBindInfoTypeTag, value, "Invalid copy function bind info argument");
+  return GetCallbackInfoFromExternal<duckdb_copy_function_bind_info>(env, CopyFunctionBindInfoTypeTag, value, "Invalid copy function bind info argument");
 }
 
-inline Napi::External<_duckdb_copy_function_global_init_info> CreateExternalForCopyFunctionGlobalInitInfo(Napi::Env env, duckdb_copy_function_global_init_info init_info) {
-  return CreateExternalWithoutFinalizer<_duckdb_copy_function_global_init_info>(env, CopyFunctionGlobalInitInfoTypeTag, init_info);
+inline Napi::External<duckdb_callback_handle_holder<duckdb_copy_function_global_init_info>> CreateExternalForCopyFunctionGlobalInitInfo(Napi::Env env, duckdb_copy_function_global_init_info init_info, const DuckDBCallbackScope &callback_scope) {
+  return CreateExternalForCallbackHandle(env, CopyFunctionGlobalInitInfoTypeTag, init_info, callback_scope);
 }
 
 inline duckdb_copy_function_global_init_info GetCopyFunctionGlobalInitInfoFromExternal(Napi::Env env, Napi::Value value) {
-  return GetDataFromExternal<_duckdb_copy_function_global_init_info>(env, CopyFunctionGlobalInitInfoTypeTag, value, "Invalid copy function global init info argument");
+  return GetCallbackInfoFromExternal<duckdb_copy_function_global_init_info>(env, CopyFunctionGlobalInitInfoTypeTag, value, "Invalid copy function global init info argument");
 }
 
-inline Napi::External<_duckdb_copy_function_sink_info> CreateExternalForCopyFunctionSinkInfo(Napi::Env env, duckdb_copy_function_sink_info sink_info) {
-  return CreateExternalWithoutFinalizer<_duckdb_copy_function_sink_info>(env, CopyFunctionSinkInfoTypeTag, sink_info);
+inline Napi::External<duckdb_callback_handle_holder<duckdb_copy_function_sink_info>> CreateExternalForCopyFunctionSinkInfo(Napi::Env env, duckdb_copy_function_sink_info sink_info, const DuckDBCallbackScope &callback_scope) {
+  return CreateExternalForCallbackHandle(env, CopyFunctionSinkInfoTypeTag, sink_info, callback_scope);
 }
 
 inline duckdb_copy_function_sink_info GetCopyFunctionSinkInfoFromExternal(Napi::Env env, Napi::Value value) {
-  return GetDataFromExternal<_duckdb_copy_function_sink_info>(env, CopyFunctionSinkInfoTypeTag, value, "Invalid copy function sink info argument");
+  return GetCallbackInfoFromExternal<duckdb_copy_function_sink_info>(env, CopyFunctionSinkInfoTypeTag, value, "Invalid copy function sink info argument");
 }
 
-inline Napi::External<_duckdb_copy_function_finalize_info> CreateExternalForCopyFunctionFinalizeInfo(Napi::Env env, duckdb_copy_function_finalize_info finalize_info) {
-  return CreateExternalWithoutFinalizer<_duckdb_copy_function_finalize_info>(env, CopyFunctionFinalizeInfoTypeTag, finalize_info);
+inline Napi::External<duckdb_callback_handle_holder<duckdb_copy_function_finalize_info>> CreateExternalForCopyFunctionFinalizeInfo(Napi::Env env, duckdb_copy_function_finalize_info finalize_info, const DuckDBCallbackScope &callback_scope) {
+  return CreateExternalForCallbackHandle(env, CopyFunctionFinalizeInfoTypeTag, finalize_info, callback_scope);
 }
 
 inline duckdb_copy_function_finalize_info GetCopyFunctionFinalizeInfoFromExternal(Napi::Env env, Napi::Value value) {
-  return GetDataFromExternal<_duckdb_copy_function_finalize_info>(env, CopyFunctionFinalizeInfoTypeTag, value, "Invalid copy function finalize info argument");
+  return GetCallbackInfoFromExternal<duckdb_copy_function_finalize_info>(env, CopyFunctionFinalizeInfoTypeTag, value, "Invalid copy function finalize info argument");
 }
 
 // Callbacks
@@ -70,10 +71,11 @@ struct CopyFunctionBindCallbackTraits {
   }
 
   static void Call(Napi::Env env, Napi::Function callback, const Payload &payload) {
+    DuckDBCallbackScope callback_scope;
     callback.Call(
       env.Undefined(),
       {
-        CreateExternalForCopyFunctionBindInfo(env, payload)
+        CreateExternalForCopyFunctionBindInfo(env, payload, callback_scope)
       }
     );
   }
@@ -91,10 +93,11 @@ struct CopyFunctionGlobalInitCallbackTraits {
   }
 
   static void Call(Napi::Env env, Napi::Function callback, const Payload &payload) {
+    DuckDBCallbackScope callback_scope;
     callback.Call(
       env.Undefined(),
       {
-        CreateExternalForCopyFunctionGlobalInitInfo(env, payload)
+        CreateExternalForCopyFunctionGlobalInitInfo(env, payload, callback_scope)
       }
     );
   }
@@ -115,11 +118,12 @@ struct CopyFunctionSinkCallbackTraits {
   }
 
   static void Call(Napi::Env env, Napi::Function callback, const Payload &payload) {
+    DuckDBCallbackScope callback_scope;
     callback.Call(
       env.Undefined(),
       {
-        CreateExternalForCopyFunctionSinkInfo(env, payload.info),
-        CreateExternalForDataChunkWithoutFinalizer(env, payload.input)
+        CreateExternalForCopyFunctionSinkInfo(env, payload.info, callback_scope),
+        CreateExternalForCallbackDataChunk(env, payload.input, callback_scope)
       }
     );
   }
@@ -137,10 +141,11 @@ struct CopyFunctionFinalizeCallbackTraits {
   }
 
   static void Call(Napi::Env env, Napi::Function callback, const Payload &payload) {
+    DuckDBCallbackScope callback_scope;
     callback.Call(
       env.Undefined(),
       {
-        CreateExternalForCopyFunctionFinalizeInfo(env, payload)
+        CreateExternalForCopyFunctionFinalizeInfo(env, payload, callback_scope)
       }
     );
   }
