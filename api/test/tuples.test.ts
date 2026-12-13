@@ -283,7 +283,7 @@ describe('writing tuples', () => {
       listValue([tupleValue([2, 'b']), tupleValue([3, 'c'])]),
       listValue([]),
     ]);
-    assert.instanceOf(chunk.getColumnVector(0), DuckDBTupleVector);
+    assert.isTrue(chunk.getColumnVector(0) instanceof DuckDBTupleVector);
     assert.deepEqual(chunkRowsJS(chunk), [
       [
         [1, 'a'],

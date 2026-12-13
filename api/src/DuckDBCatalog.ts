@@ -1,11 +1,12 @@
-import duckdb from '@duckdb/node-bindings';
 import { DuckDBCatalogEntry } from './DuckDBCatalogEntry';
-import type { DuckDBClientContext } from './DuckDBClientContext';
 import { CatalogEntryType } from './enums';
 
 export class DuckDBCatalog {
-  private readonly catalog: duckdb.Catalog;
-  private readonly clientContext: DuckDBClientContext;
+  private readonly lookUpEntry: (
+    type: CatalogEntryType,
+    schemaName: string,
+    entryName: string,
+  ) => DuckDBCatalogEntry | null;
 
   /**
    * Backend type name copied when this catalog is acquired. Remains readable
@@ -13,11 +14,20 @@ export class DuckDBCatalog {
    */
   public readonly typeName: string;
 
-  /** @internal */
-  constructor(catalog: duckdb.Catalog, clientContext: DuckDBClientContext) {
-    this.catalog = catalog;
-    this.clientContext = clientContext;
-    this.typeName = duckdb.catalog_get_type_name(catalog);
+  /**
+   * Catalogs come from `DuckDBClientContext.getCatalog`. `getEntry` calls
+   * `lookUpEntry`.
+   */
+  constructor(
+    typeName: string,
+    lookUpEntry: (
+      type: CatalogEntryType,
+      schemaName: string,
+      entryName: string,
+    ) => DuckDBCatalogEntry | null,
+  ) {
+    this.typeName = typeName;
+    this.lookUpEntry = lookUpEntry;
   }
 
   /**
@@ -40,15 +50,6 @@ export class DuckDBCatalog {
     schemaName: string,
     entryName: string
   ): DuckDBCatalogEntry | null {
-    const entry = this.clientContext.getCatalogEntry(
-      this.catalog,
-      type,
-      schemaName,
-      entryName,
-    );
-    return entry ? new DuckDBCatalogEntry(
-      duckdb.catalog_entry_get_name(entry),
-      duckdb.catalog_entry_get_type(entry)
-    ) : null;
+    return this.lookUpEntry(type, schemaName, entryName);
   }
 }

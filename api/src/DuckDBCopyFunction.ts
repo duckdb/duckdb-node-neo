@@ -38,7 +38,7 @@ export type DuckDBCopyFinalizeFunction = (
  * not when the COPY fails.
  */
 export class DuckDBCopyFunction {
-  /** @internal */
+  /** Low-level: the node-bindings `CopyFunction`, read when registered. */
   readonly copy_function: duckdb.CopyFunction;
 
   public constructor() {

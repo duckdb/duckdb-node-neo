@@ -11,13 +11,10 @@ import { FileFlag } from './enums';
  */
 export class DuckDBFileSystem {
   private readonly file_system: duckdb.FileSystem;
-  /**
-   * Keeps the client context reachable.
-   * @internal
-   */
-  readonly clientContext: DuckDBClientContext;
+  /** The client context this file system came from. */
+  public readonly clientContext: DuckDBClientContext;
 
-  /** @internal */
+  /** Low-level: wraps a node-bindings `FileSystem` from `clientContext`. */
   constructor(
     file_system: duckdb.FileSystem,
     clientContext: DuckDBClientContext,

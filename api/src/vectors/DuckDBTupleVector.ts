@@ -8,6 +8,7 @@ import {
 } from '../values';
 import { DuckDBVector } from './DuckDBVector';
 import { DuckDBValidity } from './DuckDBValidity';
+import { createDuckDBVector } from './vectorRegistry';
 
 /**
  * A vector of a tuple type: a STRUCT whose entry names are all empty (see
@@ -19,7 +20,7 @@ export class DuckDBTupleVector extends DuckDBVector<DuckDBTupleValue> {
   private readonly entryVectors: readonly DuckDBVector[];
   private readonly validity: DuckDBValidity;
   private readonly vector: duckdb.Vector;
-  constructor(
+  private constructor(
     tupleType: DuckDBStructType,
     itemCount: number,
     entryVectors: readonly DuckDBVector[],
@@ -33,7 +34,7 @@ export class DuckDBTupleVector extends DuckDBVector<DuckDBTupleValue> {
     this.validity = validity;
     this.vector = vector;
   }
-  static fromRawVector(
+  protected static fromRawVector(
     tupleType: DuckDBStructType,
     vector: duckdb.Vector,
     itemCount: number
@@ -43,7 +44,7 @@ export class DuckDBTupleVector extends DuckDBVector<DuckDBTupleValue> {
     for (let i = 0; i < entryCount; i++) {
       const child_vector = duckdb.struct_vector_get_child(vector, i);
       entryVectors.push(
-        DuckDBVector.create(child_vector, itemCount, tupleType.entryTypes[i])
+        createDuckDBVector(child_vector, itemCount, tupleType.entryTypes[i])
       );
     }
     const validity = DuckDBValidity.fromVector(vector, itemCount);

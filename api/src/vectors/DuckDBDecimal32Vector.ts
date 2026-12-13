@@ -22,7 +22,7 @@ export class DuckDBDecimal32Vector extends DuckDBVector<DuckDBDecimalValue> {
   /** This vector's first row in the native vector; nonzero for a slice. */
   private readonly itemOffset: number;
   private readonly _itemCount: number;
-  constructor(
+  private constructor(
     decimalType: DuckDBDecimalType,
     dataView: DataView,
     validity: DuckDBValidity,
@@ -38,7 +38,7 @@ export class DuckDBDecimal32Vector extends DuckDBVector<DuckDBDecimalValue> {
     this.vector = vector;
     this._itemCount = itemCount;
   }
-  static fromRawVector(
+  protected static fromRawVector(
     decimalType: DuckDBDecimalType,
     vector: duckdb.Vector,
     itemCount: number

@@ -11,13 +11,13 @@ import type { DuckDBFileSystem } from './DuckDBFileSystem';
  */
 export class DuckDBFileHandle {
   private readonly file_handle: duckdb.FileHandle;
-  /**
-   * Keeps the file system, and through it the instance, reachable.
-   * @internal
-   */
-  readonly fileSystem: DuckDBFileSystem;
+  /** The file system this handle was opened through. */
+  public readonly fileSystem: DuckDBFileSystem;
 
-  /** @internal */
+  /**
+   * Low-level: wraps a node-bindings `FileHandle` opened through
+   * `fileSystem`.
+   */
   constructor(file_handle: duckdb.FileHandle, fileSystem: DuckDBFileSystem) {
     this.file_handle = file_handle;
     this.fileSystem = fileSystem;

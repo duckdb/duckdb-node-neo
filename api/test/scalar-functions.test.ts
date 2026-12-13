@@ -103,6 +103,7 @@ describe('scalar functions', () => {
             const { extraInfo, clientContext } = info;
             assert.strictEqual(info.clientContext, clientContext);
             assert.strictEqual(info.getClientContext(), clientContext);
+            assert.isUndefined(clientContext.connection);
             info.setBindData({
               'my_bind_data_key': 'my_bind_data_value',
               'extra_info': extraInfo,

@@ -8,7 +8,7 @@ export class DuckDBSQLNullVector extends DuckDBVector<null> {
   private readonly validity: DuckDBValidity;
   private readonly vector: duckdb.Vector;
   private readonly _itemCount: number;
-  constructor(
+  private constructor(
     validity: DuckDBValidity,
     vector: duckdb.Vector,
     itemCount: number
@@ -18,7 +18,7 @@ export class DuckDBSQLNullVector extends DuckDBVector<null> {
     this.vector = vector;
     this._itemCount = itemCount;
   }
-  static fromRawVector(
+  protected static fromRawVector(
     vector: duckdb.Vector,
     itemCount: number
   ): DuckDBSQLNullVector {

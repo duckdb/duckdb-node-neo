@@ -8,6 +8,7 @@ import { DuckDBValue } from './values';
 export class DuckDBTableFunctionBindInfo {
   private readonly bind_info: duckdb.TableFunctionBindInfo;
   private cachedClientContext: DuckDBClientContext | undefined;
+  /** Low-level: wraps a node-bindings `TableFunctionBindInfo`. */
   constructor(bind_info: duckdb.TableFunctionBindInfo) {
     this.bind_info = bind_info;
   }

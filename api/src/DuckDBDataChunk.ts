@@ -4,10 +4,13 @@ import { DuckDBValueConverter } from './DuckDBValueConverter';
 import { ToDuckDBValueConverter } from './ToDuckDBValueConverter';
 import { DuckDBVector } from './DuckDBVector';
 import { DuckDBValue } from './values';
+import { createDuckDBVector } from './vectors/vectorRegistry';
 
 export class DuckDBDataChunk {
+  /** Low-level: the node-bindings `DataChunk`. */
   public readonly chunk: duckdb.DataChunk;
   private readonly vectors: DuckDBVector[] = [];
+  /** Low-level: wraps a node-bindings `DataChunk`. */
   constructor(chunk: duckdb.DataChunk) {
     this.chunk = chunk;
   }
@@ -75,7 +78,7 @@ export class DuckDBDataChunk {
     if (this.vectors[columnIndex]) {
       return this.vectors[columnIndex];
     }
-    const vector = DuckDBVector.create(
+    const vector = createDuckDBVector(
       duckdb.data_chunk_get_vector(this.chunk, columnIndex),
       this.rowCount
     );

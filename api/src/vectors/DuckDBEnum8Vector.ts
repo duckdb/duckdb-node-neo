@@ -15,7 +15,7 @@ export class DuckDBEnum8Vector extends DuckDBVector<string> {
   private readonly vector: duckdb.Vector;
   /** This vector's first row in the native vector; nonzero for a slice. */
   private readonly itemOffset: number;
-  constructor(
+  private constructor(
     enumType: DuckDBEnumType,
     items: Uint8Array,
     validity: DuckDBValidity,
@@ -29,7 +29,7 @@ export class DuckDBEnum8Vector extends DuckDBVector<string> {
     this.validity = validity;
     this.vector = vector;
   }
-  static fromRawVector(
+  protected static fromRawVector(
     enumType: DuckDBEnumType,
     vector: duckdb.Vector,
     itemCount: number

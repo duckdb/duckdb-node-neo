@@ -57,12 +57,15 @@ export function assertColumns(
   }
 }
 
+/** A vector class; its constructor may be private. */
+type VectorClass<T> = Function & { prototype: T };
+
 export function isVectorType<
   TValue extends DuckDBValue,
   TVector extends DuckDBVector<TValue>,
 >(
   vector: DuckDBVector<any> | null,
-  vectorType: new (...args: any[]) => TVector,
+  vectorType: VectorClass<TVector>,
 ): vector is TVector {
   return vector instanceof vectorType;
 }
@@ -73,7 +76,7 @@ export function getColumnVector<
 >(
   chunk: DuckDBDataChunk,
   columnIndex: number,
-  vectorType: new (...args: any[]) => TVector,
+  vectorType: VectorClass<TVector>,
 ): TVector {
   const columnVector = chunk.getColumnVector(columnIndex);
   if (!isVectorType<TValue, TVector>(columnVector, vectorType)) {
@@ -112,7 +115,7 @@ export function assertValues<
 >(
   chunk: DuckDBDataChunk,
   columnIndex: number,
-  vectorType: new (...args: any[]) => TVector,
+  vectorType: VectorClass<TVector>,
   values: readonly (TValue | null)[],
 ) {
   const vector = getColumnVector(chunk, columnIndex, vectorType);

@@ -7,6 +7,7 @@ import {
 } from '../values';
 import { DuckDBVector } from './DuckDBVector';
 import { DuckDBValidity } from './DuckDBValidity';
+import { createDuckDBVector } from './vectorRegistry';
 
 export class DuckDBArrayVector extends DuckDBVector<DuckDBArrayValue> {
   private readonly arrayType: DuckDBArrayType;
@@ -14,7 +15,7 @@ export class DuckDBArrayVector extends DuckDBVector<DuckDBArrayValue> {
   private readonly vector: duckdb.Vector;
   private readonly childData: DuckDBVector;
   private readonly _itemCount: number;
-  constructor(
+  private constructor(
     arrayType: DuckDBArrayType,
     validity: DuckDBValidity,
     vector: duckdb.Vector,
@@ -28,7 +29,7 @@ export class DuckDBArrayVector extends DuckDBVector<DuckDBArrayValue> {
     this.childData = childData;
     this._itemCount = itemCount;
   }
-  static fromRawVector(
+  protected static fromRawVector(
     arrayType: DuckDBArrayType,
     vector: duckdb.Vector,
     itemCount: number
@@ -37,7 +38,7 @@ export class DuckDBArrayVector extends DuckDBVector<DuckDBArrayValue> {
     const child_vector = duckdb.array_vector_get_child(vector);
     const childItemsPerArray =
       DuckDBArrayVector.itemSize(arrayType) * arrayType.length;
-    const childData = DuckDBVector.create(
+    const childData = createDuckDBVector(
       child_vector,
       itemCount * childItemsPerArray,
       arrayType.valueType

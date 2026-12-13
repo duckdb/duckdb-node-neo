@@ -12,29 +12,30 @@ import { DuckDBInstance } from './DuckDBInstance';
 import { DuckDBMaterializedResult } from './DuckDBMaterializedResult';
 import { DuckDBPendingResult } from './DuckDBPendingResult';
 import { DuckDBPreparedStatement } from './DuckDBPreparedStatement';
-import { DuckDBPreparedStatementWeakRefCollection } from './DuckDBPreparedStatementWeakRefCollection';
 import { DuckDBResult } from './DuckDBResult';
 import { DuckDBResultReader } from './DuckDBResultReader';
 import { DuckDBScalarFunction } from './DuckDBScalarFunction';
 import { DuckDBTableFunction } from './DuckDBTableFunction';
 import { DuckDBType } from './DuckDBType';
 import { DuckDBValue } from './values';
+import { WeakRefCollection } from './WeakRefCollection';
 
 export class DuckDBConnection {
-  private readonly connection: duckdb.Connection;
-  private readonly preparedStatements: DuckDBPreparedStatementWeakRefCollection;
   /**
-   * Keeps the instance reachable.
-   * @internal
+   * Low-level: the node-bindings `Connection`. Disconnect with
+   * `disconnectSync` rather than the bindings, so this object knows.
    */
-  readonly instance: DuckDBInstance;
+  public readonly connection: duckdb.Connection;
+  private readonly preparedStatements =
+    new WeakRefCollection<DuckDBPreparedStatement>();
+  /** The instance this connection was opened from. */
+  public readonly instance: DuckDBInstance;
   private disconnected = false;
   private cachedClientContext: DuckDBClientContext | undefined;
-  /** @internal */
+  /** Low-level: wraps a node-bindings `Connection` opened from `instance`. */
   constructor(connection: duckdb.Connection, instance: DuckDBInstance) {
     this.connection = connection;
     this.instance = instance;
-    this.preparedStatements = new DuckDBPreparedStatementWeakRefCollection();
   }
   public static async create(
     instance?: DuckDBInstance
@@ -50,7 +51,9 @@ export class DuckDBConnection {
   }
   public disconnectSync() {
     this.disconnected = true;
-    this.preparedStatements.destroySync();
+    for (const prepared of this.preparedStatements.takeAll()) {
+      prepared.destroySync();
+    }
     duckdb.disconnect_sync(this.connection);
   }
   /** Same as disconnectSync; lets `using` disconnect the connection. */
@@ -73,8 +76,8 @@ export class DuckDBConnection {
     );
     return this.cachedClientContext;
   }
-  /** @internal */
-  assertConnected() {
+  /** Throws if `disconnectSync` has been called. */
+  public assertConnected() {
     if (this.disconnected) {
       throw new Error('Connection disconnected');
     }
@@ -261,8 +264,20 @@ export class DuckDBConnection {
   }
   public async prepare(sql: string): Promise<DuckDBPreparedStatement> {
     const prepared = await this.createPrepared(sql);
-    this.preparedStatements.add(prepared);
+    this.trackPreparedStatement(prepared);
     return prepared;
+  }
+  /**
+   * Destroys `prepared` when this connection disconnects. Statements from
+   * `prepare` and `extractStatements` are tracked already. If the connection
+   * is already disconnected, destroys `prepared` now and throws.
+   */
+  public trackPreparedStatement(prepared: DuckDBPreparedStatement) {
+    if (this.disconnected) {
+      prepared.destroySync();
+      throw new Error('Connection disconnected');
+    }
+    this.preparedStatements.add(prepared);
   }
   private async createPrepared(sql: string): Promise<DuckDBPreparedStatement> {
     return new DuckDBPreparedStatement(
@@ -282,10 +297,9 @@ export class DuckDBConnection {
       );
     }
     return new DuckDBExtractedStatements(
-      this.connection,
+      this,
       extracted_statements,
-      statement_count,
-      this.preparedStatements
+      statement_count
     );
   }
   private async runUntilLast(sql: string): Promise<DuckDBPreparedStatement> {

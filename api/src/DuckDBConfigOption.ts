@@ -17,6 +17,7 @@ export interface DuckDBConfigOptionSetting {
  * changed and registered again; it keeps its type.
  */
 export class DuckDBConfigOption {
+  /** Low-level: the node-bindings `ConfigOption`, read when registered. */
   readonly config_option: duckdb.ConfigOption;
 
   public constructor() {

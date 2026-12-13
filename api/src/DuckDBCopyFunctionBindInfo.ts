@@ -8,7 +8,7 @@ import { DuckDBValue } from './values';
 export class DuckDBCopyFunctionBindInfo {
   private readonly bind_info: duckdb.CopyFunctionBindInfo;
   private cachedClientContext: DuckDBClientContext | undefined;
-  /** @internal */
+  /** Low-level: wraps a node-bindings `CopyFunctionBindInfo`. */
   constructor(bind_info: duckdb.CopyFunctionBindInfo) {
     this.bind_info = bind_info;
   }

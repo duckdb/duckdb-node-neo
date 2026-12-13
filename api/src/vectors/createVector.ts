@@ -59,6 +59,10 @@ import { DuckDBVarCharVector } from './DuckDBVarCharVector';
 import { DuckDBVariantVector } from './DuckDBVariantVector';
 import { vectorRegistry } from './vectorRegistry';
 
+// fromRawVector takes an unchecked item count, so it isn't public. It is
+// protected rather than private only because noUnusedLocals doesn't count
+// element access as a use; vector constructors are private, so no class
+// can extend a vector class to reach it.
 function createVector(
   vector: duckdb.Vector,
   itemCount: number,
@@ -71,68 +75,68 @@ function createVector(
         ).asType();
     switch (vectorType.typeId) {
       case DuckDBTypeId.BOOLEAN:
-        return DuckDBBooleanVector.fromRawVector(vector, itemCount);
+        return DuckDBBooleanVector['fromRawVector'](vector, itemCount);
       case DuckDBTypeId.TINYINT:
-        return DuckDBTinyIntVector.fromRawVector(vector, itemCount);
+        return DuckDBTinyIntVector['fromRawVector'](vector, itemCount);
       case DuckDBTypeId.SMALLINT:
-        return DuckDBSmallIntVector.fromRawVector(vector, itemCount);
+        return DuckDBSmallIntVector['fromRawVector'](vector, itemCount);
       case DuckDBTypeId.INTEGER:
-        return DuckDBIntegerVector.fromRawVector(vector, itemCount);
+        return DuckDBIntegerVector['fromRawVector'](vector, itemCount);
       case DuckDBTypeId.BIGINT:
-        return DuckDBBigIntVector.fromRawVector(vector, itemCount);
+        return DuckDBBigIntVector['fromRawVector'](vector, itemCount);
       case DuckDBTypeId.UTINYINT:
-        return DuckDBUTinyIntVector.fromRawVector(vector, itemCount);
+        return DuckDBUTinyIntVector['fromRawVector'](vector, itemCount);
       case DuckDBTypeId.USMALLINT:
-        return DuckDBUSmallIntVector.fromRawVector(vector, itemCount);
+        return DuckDBUSmallIntVector['fromRawVector'](vector, itemCount);
       case DuckDBTypeId.UINTEGER:
-        return DuckDBUIntegerVector.fromRawVector(vector, itemCount);
+        return DuckDBUIntegerVector['fromRawVector'](vector, itemCount);
       case DuckDBTypeId.UBIGINT:
-        return DuckDBUBigIntVector.fromRawVector(vector, itemCount);
+        return DuckDBUBigIntVector['fromRawVector'](vector, itemCount);
       case DuckDBTypeId.FLOAT:
-        return DuckDBFloatVector.fromRawVector(vector, itemCount);
+        return DuckDBFloatVector['fromRawVector'](vector, itemCount);
       case DuckDBTypeId.DOUBLE:
-        return DuckDBDoubleVector.fromRawVector(vector, itemCount);
+        return DuckDBDoubleVector['fromRawVector'](vector, itemCount);
       case DuckDBTypeId.TIMESTAMP:
-        return DuckDBTimestampVector.fromRawVector(vector, itemCount);
+        return DuckDBTimestampVector['fromRawVector'](vector, itemCount);
       case DuckDBTypeId.DATE:
-        return DuckDBDateVector.fromRawVector(vector, itemCount);
+        return DuckDBDateVector['fromRawVector'](vector, itemCount);
       case DuckDBTypeId.TIME:
-        return DuckDBTimeVector.fromRawVector(vector, itemCount);
+        return DuckDBTimeVector['fromRawVector'](vector, itemCount);
       case DuckDBTypeId.INTERVAL:
-        return DuckDBIntervalVector.fromRawVector(vector, itemCount);
+        return DuckDBIntervalVector['fromRawVector'](vector, itemCount);
       case DuckDBTypeId.HUGEINT:
-        return DuckDBHugeIntVector.fromRawVector(vector, itemCount);
+        return DuckDBHugeIntVector['fromRawVector'](vector, itemCount);
       case DuckDBTypeId.UHUGEINT:
-        return DuckDBUHugeIntVector.fromRawVector(vector, itemCount);
+        return DuckDBUHugeIntVector['fromRawVector'](vector, itemCount);
       case DuckDBTypeId.VARCHAR:
-        return DuckDBVarCharVector.fromRawVector(vector, itemCount);
+        return DuckDBVarCharVector['fromRawVector'](vector, itemCount);
       case DuckDBTypeId.BLOB:
-        return DuckDBBlobVector.fromRawVector(vector, itemCount);
+        return DuckDBBlobVector['fromRawVector'](vector, itemCount);
       case DuckDBTypeId.DECIMAL:
         if (vectorType instanceof DuckDBDecimalType) {
           const { width } = vectorType;
           if (width <= 0) {
             throw new Error(`DECIMAL width not positive: ${width}`);
           } else if (width <= 4) {
-            return DuckDBDecimal16Vector.fromRawVector(
+            return DuckDBDecimal16Vector['fromRawVector'](
               vectorType,
               vector,
               itemCount
             );
           } else if (width <= 9) {
-            return DuckDBDecimal32Vector.fromRawVector(
+            return DuckDBDecimal32Vector['fromRawVector'](
               vectorType,
               vector,
               itemCount
             );
           } else if (width <= 18) {
-            return DuckDBDecimal64Vector.fromRawVector(
+            return DuckDBDecimal64Vector['fromRawVector'](
               vectorType,
               vector,
               itemCount
             );
           } else if (width <= 38) {
-            return DuckDBDecimal128Vector.fromRawVector(
+            return DuckDBDecimal128Vector['fromRawVector'](
               vectorType,
               vector,
               itemCount
@@ -145,14 +149,14 @@ function createVector(
           'DuckDBType has DECIMAL type id but is not an instance of DuckDBDecimalType'
         );
       case DuckDBTypeId.TIMESTAMP_S:
-        return DuckDBTimestampSecondsVector.fromRawVector(vector, itemCount);
+        return DuckDBTimestampSecondsVector['fromRawVector'](vector, itemCount);
       case DuckDBTypeId.TIMESTAMP_MS:
-        return DuckDBTimestampMillisecondsVector.fromRawVector(
+        return DuckDBTimestampMillisecondsVector['fromRawVector'](
           vector,
           itemCount
         );
       case DuckDBTypeId.TIMESTAMP_NS:
-        return DuckDBTimestampNanosecondsVector.fromRawVector(
+        return DuckDBTimestampNanosecondsVector['fromRawVector'](
           vector,
           itemCount
         );
@@ -161,19 +165,19 @@ function createVector(
           const { internalTypeId } = vectorType;
           switch (internalTypeId) {
             case DuckDBTypeId.UTINYINT:
-              return DuckDBEnum8Vector.fromRawVector(
+              return DuckDBEnum8Vector['fromRawVector'](
                 vectorType,
                 vector,
                 itemCount
               );
             case DuckDBTypeId.USMALLINT:
-              return DuckDBEnum16Vector.fromRawVector(
+              return DuckDBEnum16Vector['fromRawVector'](
                 vectorType,
                 vector,
                 itemCount
               );
             case DuckDBTypeId.UINTEGER:
-              return DuckDBEnum32Vector.fromRawVector(
+              return DuckDBEnum32Vector['fromRawVector'](
                 vectorType,
                 vector,
                 itemCount
@@ -189,7 +193,7 @@ function createVector(
         );
       case DuckDBTypeId.LIST:
         if (vectorType instanceof DuckDBListType) {
-          return DuckDBListVector.fromRawVector(vectorType, vector, itemCount);
+          return DuckDBListVector['fromRawVector'](vectorType, vector, itemCount);
         }
         throw new Error(
           'DuckDBType has LIST type id but is not an instance of DuckDBListType'
@@ -197,13 +201,13 @@ function createVector(
       case DuckDBTypeId.STRUCT:
         if (vectorType instanceof DuckDBStructType) {
           if (vectorType.isTuple) {
-            return DuckDBTupleVector.fromRawVector(
+            return DuckDBTupleVector['fromRawVector'](
               vectorType,
               vector,
               itemCount
             );
           }
-          return DuckDBStructVector.fromRawVector(
+          return DuckDBStructVector['fromRawVector'](
             vectorType,
             vector,
             itemCount
@@ -214,51 +218,51 @@ function createVector(
         );
       case DuckDBTypeId.MAP:
         if (vectorType instanceof DuckDBMapType) {
-          return DuckDBMapVector.fromRawVector(vectorType, vector, itemCount);
+          return DuckDBMapVector['fromRawVector'](vectorType, vector, itemCount);
         }
         throw new Error(
           'DuckDBType has MAP type id but is not an instance of DuckDBMapType'
         );
       case DuckDBTypeId.ARRAY:
         if (vectorType instanceof DuckDBArrayType) {
-          return DuckDBArrayVector.fromRawVector(vectorType, vector, itemCount);
+          return DuckDBArrayVector['fromRawVector'](vectorType, vector, itemCount);
         }
         throw new Error(
           'DuckDBType has ARRAY type id but is not an instance of DuckDBArrayType'
         );
       case DuckDBTypeId.UUID:
-        return DuckDBUUIDVector.fromRawVector(vector, itemCount);
+        return DuckDBUUIDVector['fromRawVector'](vector, itemCount);
       case DuckDBTypeId.UNION:
         if (vectorType instanceof DuckDBUnionType) {
-          return DuckDBUnionVector.fromRawVector(vectorType, vector, itemCount);
+          return DuckDBUnionVector['fromRawVector'](vectorType, vector, itemCount);
         }
         throw new Error(
           'DuckDBType has UNION type id but is not an instance of DuckDBUnionType'
         );
       case DuckDBTypeId.BIT:
-        return DuckDBBitVector.fromRawVector(vector, itemCount);
+        return DuckDBBitVector['fromRawVector'](vector, itemCount);
       case DuckDBTypeId.TIME_TZ:
-        return DuckDBTimeTZVector.fromRawVector(vector, itemCount);
+        return DuckDBTimeTZVector['fromRawVector'](vector, itemCount);
       case DuckDBTypeId.TIMESTAMP_TZ:
-        return DuckDBTimestampTZVector.fromRawVector(vector, itemCount);
+        return DuckDBTimestampTZVector['fromRawVector'](vector, itemCount);
       case DuckDBTypeId.ANY:
         throw new Error(`Invalid vector type: ANY`);
       case DuckDBTypeId.BIGNUM:
-        return DuckDBBigNumVector.fromRawVector(vector, itemCount);
+        return DuckDBBigNumVector['fromRawVector'](vector, itemCount);
       case DuckDBTypeId.SQLNULL:
-        return DuckDBSQLNullVector.fromRawVector(vector, itemCount);
+        return DuckDBSQLNullVector['fromRawVector'](vector, itemCount);
       case DuckDBTypeId.STRING_LITERAL:
         throw new Error(`Invalid vector type: STRING_LITERAL`);
       case DuckDBTypeId.INTEGER_LITERAL:
         throw new Error(`Invalid vector type: INTEGER_LITERAL`);
       case DuckDBTypeId.TIME_NS:
-        return DuckDBTimeNSVector.fromRawVector(vector, itemCount);
+        return DuckDBTimeNSVector['fromRawVector'](vector, itemCount);
       case DuckDBTypeId.GEOMETRY:
-        return DuckDBGeometryVector.fromRawVector(vector, itemCount);
+        return DuckDBGeometryVector['fromRawVector'](vector, itemCount);
       case DuckDBTypeId.VARIANT:
-        return DuckDBVariantVector.fromRawVector(vector, itemCount);
+        return DuckDBVariantVector['fromRawVector'](vector, itemCount);
       case DuckDBTypeId.TIMESTAMP_TZ_NS:
-        return DuckDBTimestampTZNanosecondsVector.fromRawVector(vector, itemCount);
+        return DuckDBTimestampTZNanosecondsVector['fromRawVector'](vector, itemCount);
       default:
         throw new Error(
           `Invalid type id: ${(vectorType as DuckDBType).typeId}`

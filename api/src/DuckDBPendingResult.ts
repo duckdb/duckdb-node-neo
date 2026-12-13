@@ -16,7 +16,8 @@ export class DuckDBPendingResult {
   private readonly pending_result: duckdb.PendingResult;
   private readonly preparedStatementType: StatementType | undefined;
   /**
-   * `preparedStatementType` is passed on to the result; see `DuckDBResult`.
+   * Low-level: wraps a node-bindings `PendingResult`. `preparedStatementType`
+   * is passed on to the result; see `DuckDBResult`.
    */
   constructor(
     pending_result: duckdb.PendingResult,

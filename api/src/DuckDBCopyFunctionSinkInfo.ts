@@ -4,7 +4,7 @@ import { DuckDBClientContext } from './DuckDBClientContext';
 export class DuckDBCopyFunctionSinkInfo {
   private readonly sink_info: duckdb.CopyFunctionSinkInfo;
   private cachedClientContext: DuckDBClientContext | undefined;
-  /** @internal */
+  /** Low-level: wraps a node-bindings `CopyFunctionSinkInfo`. */
   constructor(sink_info: duckdb.CopyFunctionSinkInfo) {
     this.sink_info = sink_info;
   }

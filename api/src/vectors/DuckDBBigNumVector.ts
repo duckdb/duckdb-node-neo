@@ -21,7 +21,7 @@ export class DuckDBBigNumVector extends DuckDBVector<bigint> {
   // its parent: a write through either is visible to both.
   private readonly itemCache: (bigint | null | undefined)[];
   private readonly itemCacheDirty: boolean[];
-  constructor(
+  private constructor(
     dataView: DataView,
     validity: DuckDBValidity,
     vector: duckdb.Vector,
@@ -39,7 +39,7 @@ export class DuckDBBigNumVector extends DuckDBVector<bigint> {
     this.itemCache = itemCache;
     this.itemCacheDirty = itemCacheDirty;
   }
-  static fromRawVector(
+  protected static fromRawVector(
     vector: duckdb.Vector,
     itemCount: number
   ): DuckDBBigNumVector {

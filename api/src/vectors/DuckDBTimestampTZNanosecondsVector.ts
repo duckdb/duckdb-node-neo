@@ -17,7 +17,7 @@ export class DuckDBTimestampTZNanosecondsVector extends DuckDBVector<DuckDBTimes
   private readonly vector: duckdb.Vector;
   /** This vector's first row in the native vector; nonzero for a slice. */
   private readonly itemOffset: number;
-  constructor(
+  private constructor(
     items: BigInt64Array,
     validity: DuckDBValidity,
     vector: duckdb.Vector,
@@ -29,7 +29,7 @@ export class DuckDBTimestampTZNanosecondsVector extends DuckDBVector<DuckDBTimes
     this.validity = validity;
     this.vector = vector;
   }
-  static fromRawVector(
+  protected static fromRawVector(
     vector: duckdb.Vector,
     itemCount: number
   ): DuckDBTimestampTZNanosecondsVector {

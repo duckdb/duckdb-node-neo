@@ -29,14 +29,16 @@ interface ClosedResultMetadata {
 }
 
 export class DuckDBResult {
+  /** Low-level: the node-bindings `Result`. */
   protected readonly result: duckdb.Result;
   private readonly preparedStatementType: StatementType | undefined;
   private closedMetadata: ClosedResultMetadata | undefined;
 
   /**
-   * `preparedStatementType` is the type of the prepared statement the result
-   * came from, if any. It is reported as the result's statement type when
-   * DuckDB reports EXECUTE instead.
+   * Low-level: wraps a node-bindings `Result`. `preparedStatementType` is
+   * the type of the prepared statement the result came from, if any. It is
+   * reported as the result's statement type when DuckDB reports EXECUTE
+   * instead.
    */
   constructor(result: duckdb.Result, preparedStatementType?: StatementType) {
     this.result = result;

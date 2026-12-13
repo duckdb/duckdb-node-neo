@@ -15,12 +15,12 @@ import { DuckDBStructVector } from './DuckDBStructVector';
 export class DuckDBUnionVector extends DuckDBVector<DuckDBUnionValue> {
   private readonly unionType: DuckDBUnionType;
   private readonly structVector: DuckDBStructVector;
-  constructor(unionType: DuckDBUnionType, structVector: DuckDBStructVector) {
+  private constructor(unionType: DuckDBUnionType, structVector: DuckDBStructVector) {
     super();
     this.unionType = unionType;
     this.structVector = structVector;
   }
-  static fromRawVector(
+  protected static fromRawVector(
     unionType: DuckDBUnionType,
     vector: duckdb.Vector,
     itemCount: number
@@ -35,7 +35,7 @@ export class DuckDBUnionVector extends DuckDBVector<DuckDBUnionValue> {
     const structVectorType = new DuckDBStructType(entryNames, entryTypes);
     return new DuckDBUnionVector(
       unionType,
-      DuckDBStructVector.fromRawVector(structVectorType, vector, itemCount)
+      DuckDBStructVector['fromRawVector'](structVectorType, vector, itemCount)
     );
   }
   public override get type(): DuckDBUnionType {

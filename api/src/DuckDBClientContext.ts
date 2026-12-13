@@ -1,9 +1,9 @@
 import duckdb from '@duckdb/node-bindings';
 import { DuckDBCatalog } from './DuckDBCatalog';
+import { DuckDBCatalogEntry } from './DuckDBCatalogEntry';
 import { DuckDBConfigOptionSetting } from './DuckDBConfigOption';
 import type { DuckDBConnection } from './DuckDBConnection';
 import { DuckDBFileSystem } from './DuckDBFileSystem';
-import { CatalogEntryType } from './enums';
 import { readValue } from './readValue';
 
 /**
@@ -15,11 +15,19 @@ import { readValue } from './readValue';
  * `DuckDBInstance.fromCache`: use it only during the callback.
  */
 export class DuckDBClientContext {
-  private readonly client_context: duckdb.ClientContext;
-  private readonly connection: DuckDBConnection | undefined;
+  /** Low-level: the node-bindings `ClientContext`. */
+  public readonly client_context: duckdb.ClientContext;
+  /**
+   * The connection this context came from; undefined for a function
+   * callback's context.
+   */
+  public readonly connection: DuckDBConnection | undefined;
   private cachedFileSystem: DuckDBFileSystem | undefined;
 
-  /** @internal */
+  /**
+   * Low-level: wraps a node-bindings `ClientContext` from `connection`, if
+   * any.
+   */
   constructor(
     client_context: duckdb.ClientContext,
     connection?: DuckDBConnection,
@@ -42,9 +50,29 @@ export class DuckDBClientContext {
       this.client_context,
       name,
     );
-    return catalog
-      ? new DuckDBCatalog(catalog, this)
-      : null;
+    if (!catalog) {
+      return null;
+    }
+    // The native catalog stays paired with this context, which the closure
+    // also keeps reachable.
+    return new DuckDBCatalog(
+      duckdb.catalog_get_type_name(catalog),
+      (type, schemaName, entryName) => {
+        const entry = duckdb.catalog_get_entry(
+          catalog,
+          this.client_context,
+          type,
+          schemaName,
+          entryName,
+        );
+        return entry
+          ? new DuckDBCatalogEntry(
+              duckdb.catalog_entry_get_name(entry),
+              duckdb.catalog_entry_get_type(entry),
+            )
+          : null;
+      },
+    );
   }
 
   /**
@@ -77,22 +105,6 @@ export class DuckDBClientContext {
       this,
     );
     return this.cachedFileSystem;
-  }
-
-  /** @internal */
-  getCatalogEntry(
-    catalog: duckdb.Catalog,
-    type: CatalogEntryType,
-    schemaName: string,
-    entryName: string,
-  ): duckdb.CatalogEntry | null {
-    return duckdb.catalog_get_entry(
-      catalog,
-      this.client_context,
-      type,
-      schemaName,
-      entryName,
-    );
   }
 
   public get connectionId(): number {
