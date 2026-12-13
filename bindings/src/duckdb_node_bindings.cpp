@@ -1966,14 +1966,14 @@ private:
   // function data_chunk_get_vector(chunk: DataChunk, column_index: number): Vector
   Napi::Value data_chunk_get_vector(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto data_chunk_holder_ptr = GetDataChunkHolderFromExternal(env, info[0]);
-    auto chunk = data_chunk_holder_ptr->chunk;
+    auto &data_chunk_holder = GetDataChunkHolderFromExternal(env, info[0]);
+    auto chunk = data_chunk_holder->chunk;
     auto column_index = info[1].As<Napi::Number>().Uint32Value();
     auto vector = duckdb_data_chunk_get_vector(chunk, column_index);
     if (!vector) {
       ThrowIndexOutOfRange(env, column_index, duckdb_data_chunk_get_column_count(chunk), "column");
     }
-    return CreateExternalForDataChunkVector(env, vector, *data_chunk_holder_ptr);
+    return CreateExternalForDataChunkVector(env, vector, data_chunk_holder);
   }
 
   // DUCKDB_C_API idx_t duckdb_data_chunk_get_size(duckdb_data_chunk chunk);

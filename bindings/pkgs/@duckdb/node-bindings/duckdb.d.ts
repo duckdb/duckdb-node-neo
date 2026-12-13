@@ -930,6 +930,10 @@ export function data_chunk_reset(chunk: DataChunk): void;
 export function data_chunk_get_column_count(chunk: DataChunk): number;
 
 // DUCKDB_C_API duckdb_vector duckdb_data_chunk_get_vector(duckdb_data_chunk chunk, idx_t col_idx);
+/**
+ * Keeps the chunk from being collected, as do the vectors taken from this
+ * one.
+ */
 export function data_chunk_get_vector(chunk: DataChunk, column_index: number): Vector;
 
 // DUCKDB_C_API idx_t duckdb_data_chunk_get_size(duckdb_data_chunk chunk);
