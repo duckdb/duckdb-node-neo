@@ -338,9 +338,11 @@ export class DuckDBPreparedStatement {
     }
   }
   public async run(): Promise<DuckDBMaterializedResult> {
+    // Read before executing: a destroy while executing lets the execute finish.
+    const statementType = this.statementType;
     return new DuckDBMaterializedResult(
       await duckdb.execute_prepared(this.prepared_statement),
-      this.statementType
+      statementType
     );
   }
   public async runAndRead(): Promise<DuckDBResultReader> {
@@ -359,9 +361,11 @@ export class DuckDBPreparedStatement {
     return reader;
   }
   public async stream(): Promise<DuckDBResult> {
+    // Read before executing: a destroy while executing lets the execute finish.
+    const statementType = this.statementType;
     return new DuckDBResult(
       await duckdb.execute_prepared_streaming(this.prepared_statement),
-      this.statementType
+      statementType
     );
   }
   public async streamAndRead(): Promise<DuckDBResultReader> {

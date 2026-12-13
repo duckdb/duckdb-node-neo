@@ -3,6 +3,7 @@ import {
   DuckDBInstance,
   DuckDBIntegerVector,
   INTEGER,
+  StatementType,
 } from '../src';
 import {
   assertColumns,
@@ -64,7 +65,10 @@ describe('connection', () => {
         const running = prepared.run();
         const querying = connection.run('select 42 as num');
         connection.disconnectSync();
-        assert.deepEqual(await (await running).getRows(), [[7]]);
+        const result = await running;
+        // Read from the statement before the destroy, not after.
+        assert.strictEqual(result.statementType, StatementType.SELECT);
+        assert.deepEqual(await result.getRows(), [[7]]);
         assert.deepEqual(await (await querying).getRows(), [[42]]);
       }
     } finally {
