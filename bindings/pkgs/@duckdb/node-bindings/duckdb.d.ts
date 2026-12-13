@@ -757,6 +757,12 @@ export function interrupt(connection: Connection): void;
 export function query_progress(connection: Connection): QueryProgress;
 
 // DUCKDB_C_API void duckdb_disconnect(duckdb_connection *connection);
+/**
+ * Later calls on the connection fail at once. If a query, prepare,
+ * extract_statements or prepare_extracted_statement is in flight, the
+ * connection disconnects once the last of them finishes, and they complete
+ * normally. Call interrupt first to end a long query sooner.
+ */
 export function disconnect_sync(connection: Connection): void;
 
 // DUCKDB_C_API void duckdb_connection_get_client_context(duckdb_connection connection, duckdb_client_context *out_context);
@@ -1154,6 +1160,11 @@ export function pending_execution_is_finished(pending_state: PendingState): bool
 export function prepare(connection: Connection, query: string): Promise<PreparedStatement>;
 
 // DUCKDB_C_API void duckdb_destroy_prepare(duckdb_prepared_statement *prepared_statement);
+/**
+ * If an execute_prepared or execute_prepared_streaming is in flight, the
+ * statement is destroyed once the last of them finishes, and they complete
+ * normally.
+ */
 export function destroy_prepare_sync(prepared_statement: PreparedStatement): void;
 
 // DUCKDB_C_API const char *duckdb_prepare_error(duckdb_prepared_statement prepared_statement);
