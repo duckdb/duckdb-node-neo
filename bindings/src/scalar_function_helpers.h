@@ -21,30 +21,31 @@
 // table function accessor would corrupt memory. The per-family tags make that a
 // thrown error instead.
 //
-// Neither is ever created explicitly; both are passed in to callbacks.
+// None of these is ever created explicitly; all are passed in to callbacks, and
+// throw once the callback returns (see "Callback scopes" in externals.h).
 
-inline Napi::External<_duckdb_bind_info> CreateExternalForScalarFunctionBindInfo(Napi::Env env, duckdb_bind_info bind_info) {
-  return CreateExternalWithoutFinalizer<_duckdb_bind_info>(env, ScalarFunctionBindInfoTypeTag, bind_info);
+inline Napi::External<duckdb_callback_handle_holder<duckdb_bind_info>> CreateExternalForScalarFunctionBindInfo(Napi::Env env, duckdb_bind_info bind_info, const DuckDBCallbackScope &callback_scope) {
+  return CreateExternalForCallbackHandle(env, ScalarFunctionBindInfoTypeTag, bind_info, callback_scope);
 }
 
 inline duckdb_bind_info GetScalarFunctionBindInfoFromExternal(Napi::Env env, Napi::Value value) {
-  return GetDataFromExternal<_duckdb_bind_info>(env, ScalarFunctionBindInfoTypeTag, value, "Invalid scalar function bind info argument");
+  return GetCallbackInfoFromExternal<duckdb_bind_info>(env, ScalarFunctionBindInfoTypeTag, value, "Invalid scalar function bind info argument");
 }
 
-inline Napi::External<_duckdb_init_info> CreateExternalForScalarFunctionInitInfo(Napi::Env env, duckdb_init_info init_info) {
-  return CreateExternalWithoutFinalizer<_duckdb_init_info>(env, ScalarFunctionInitInfoTypeTag, init_info);
+inline Napi::External<duckdb_callback_handle_holder<duckdb_init_info>> CreateExternalForScalarFunctionInitInfo(Napi::Env env, duckdb_init_info init_info, const DuckDBCallbackScope &callback_scope) {
+  return CreateExternalForCallbackHandle(env, ScalarFunctionInitInfoTypeTag, init_info, callback_scope);
 }
 
 inline duckdb_init_info GetScalarFunctionInitInfoFromExternal(Napi::Env env, Napi::Value value) {
-  return GetDataFromExternal<_duckdb_init_info>(env, ScalarFunctionInitInfoTypeTag, value, "Invalid scalar function init info argument");
+  return GetCallbackInfoFromExternal<duckdb_init_info>(env, ScalarFunctionInitInfoTypeTag, value, "Invalid scalar function init info argument");
 }
 
-inline Napi::External<_duckdb_function_info> CreateExternalForScalarFunctionInfo(Napi::Env env, duckdb_function_info function_info) {
-  return CreateExternalWithoutFinalizer<_duckdb_function_info>(env, ScalarFunctionInfoTypeTag, function_info);
+inline Napi::External<duckdb_callback_handle_holder<duckdb_function_info>> CreateExternalForScalarFunctionInfo(Napi::Env env, duckdb_function_info function_info, const DuckDBCallbackScope &callback_scope) {
+  return CreateExternalForCallbackHandle(env, ScalarFunctionInfoTypeTag, function_info, callback_scope);
 }
 
 inline duckdb_function_info GetScalarFunctionInfoFromExternal(Napi::Env env, Napi::Value value) {
-  return GetDataFromExternal<_duckdb_function_info>(env, ScalarFunctionInfoTypeTag, value, "Invalid scalar function info argument");
+  return GetCallbackInfoFromExternal<duckdb_function_info>(env, ScalarFunctionInfoTypeTag, value, "Invalid scalar function info argument");
 }
 
 // Callbacks
@@ -57,10 +58,11 @@ struct ScalarFunctionBindCallbackTraits {
   }
 
   static void Call(Napi::Env env, Napi::Function callback, const Payload &payload) {
+    DuckDBCallbackScope callback_scope;
     callback.Call(
       env.Undefined(),
       {
-        CreateExternalForScalarFunctionBindInfo(env, payload)
+        CreateExternalForScalarFunctionBindInfo(env, payload, callback_scope)
       }
     );
   }
@@ -78,10 +80,11 @@ struct ScalarFunctionInitCallbackTraits {
   }
 
   static void Call(Napi::Env env, Napi::Function callback, const Payload &payload) {
+    DuckDBCallbackScope callback_scope;
     callback.Call(
       env.Undefined(),
       {
-        CreateExternalForScalarFunctionInitInfo(env, payload)
+        CreateExternalForScalarFunctionInitInfo(env, payload, callback_scope)
       }
     );
   }
@@ -103,10 +106,11 @@ struct ScalarFunctionMainCallbackTraits {
   }
 
   static void Call(Napi::Env env, Napi::Function callback, const Payload &payload) {
+    DuckDBCallbackScope callback_scope;
     callback.Call(
       env.Undefined(),
       {
-        CreateExternalForScalarFunctionInfo(env, payload.info),
+        CreateExternalForScalarFunctionInfo(env, payload.info, callback_scope),
         CreateExternalForDataChunkWithoutFinalizer(env, payload.input),
         CreateExternalForVectorWithoutFinalizer(env, payload.output)
       }

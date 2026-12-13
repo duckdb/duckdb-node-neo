@@ -60,6 +60,61 @@ const std::shared_ptr<T> &GetSharedHolderFromExternal(Napi::Env env, const napi_
   return *GetDataFromExternal<std::shared_ptr<T>>(env, type_tag, value, error_message);
 }
 
+// Callback scopes
+//
+// The info objects passed to a callback are valid only while it runs. Each call
+// makes one scope, shared with the externals it passes, and ends it when the JS
+// callback returns or throws. An external used after that throws. Both happen on
+// the JS thread.
+
+struct duckdb_callback_scope {
+  bool ended = false;
+};
+
+// Ends its scope when destroyed, including when the callback throws.
+class DuckDBCallbackScope {
+public:
+  DuckDBCallbackScope() : scope(std::make_shared<duckdb_callback_scope>()) {}
+  ~DuckDBCallbackScope() {
+    scope->ended = true;
+  }
+  DuckDBCallbackScope(const DuckDBCallbackScope &) = delete;
+  DuckDBCallbackScope &operator=(const DuckDBCallbackScope &) = delete;
+
+  const std::shared_ptr<duckdb_callback_scope> scope;
+};
+
+template<typename T>
+struct duckdb_callback_handle_holder {
+  T handle;
+  std::shared_ptr<duckdb_callback_scope> scope;
+};
+
+template<typename T>
+inline void FinalizeCallbackHandleHolder(Napi::BasicEnv, duckdb_callback_handle_holder<T> *holder_ptr) {
+  delete holder_ptr;
+}
+
+template<typename T>
+Napi::External<duckdb_callback_handle_holder<T>> CreateExternalForCallbackHandle(
+  Napi::Env env,
+  const napi_type_tag &type_tag,
+  T handle,
+  const DuckDBCallbackScope &callback_scope
+) {
+  return CreateExternal<duckdb_callback_handle_holder<T>>(env, type_tag,
+    new duckdb_callback_handle_holder<T> { handle, callback_scope.scope }, FinalizeCallbackHandleHolder<T>);
+}
+
+template<typename T>
+T GetCallbackInfoFromExternal(Napi::Env env, const napi_type_tag &type_tag, Napi::Value value, const char *error_message) {
+  auto holder_ptr = GetDataFromExternal<duckdb_callback_handle_holder<T>>(env, type_tag, value, error_message);
+  if (holder_ptr->scope->ended) {
+    throw Napi::Error::New(env, "Callback info used after its callback returned");
+  }
+  return holder_ptr->handle;
+}
+
 inline void FinalizeAppender(Napi::BasicEnv, duckdb_appender appender) {
   if (appender) {
     duckdb_appender_destroy(&appender);
