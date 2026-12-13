@@ -1,6 +1,10 @@
 import duckdb from '@duckdb/node-bindings';
 import { assert, describe, test } from 'vitest';
-import { DuckDBInstance, DuckDBMaterializedResult } from '../src';
+import {
+  DuckDBExtractedStatements,
+  DuckDBInstance,
+  DuckDBMaterializedResult,
+} from '../src';
 
 describe('low-level handles', () => {
   test('instance database', async () => {
@@ -35,6 +39,21 @@ describe('low-level handles', () => {
       duckdb.client_context_get_connection_id(clientContext.client_context),
       clientContext.connectionId
     );
+  });
+
+  test('extracted statements on an API connection', async () => {
+    using instance = await DuckDBInstance.create();
+    using connection = await instance.connect();
+    const { extracted_statements, statement_count } =
+      await duckdb.extract_statements(connection.connection, 'select 1; select 2');
+    const extracted = new DuckDBExtractedStatements(
+      connection,
+      extracted_statements,
+      statement_count
+    );
+    assert.strictEqual(extracted.connection, connection);
+    const prepared = await extracted.prepare(1);
+    assert.deepEqual(await (await prepared.run()).getRows(), [[2]]);
   });
 
   test('prepared statement', async () => {

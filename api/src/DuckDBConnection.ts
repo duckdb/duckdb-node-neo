@@ -283,7 +283,7 @@ export class DuckDBConnection {
       );
     }
     return new DuckDBExtractedStatements(
-      this.connection,
+      this,
       extracted_statements,
       statement_count,
       this.preparedStatements
