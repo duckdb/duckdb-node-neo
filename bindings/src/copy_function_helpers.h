@@ -158,6 +158,7 @@ struct CopyFunctionInternalExtraInfo {
   DuckDBThreadCallback<CopyFunctionSinkCallbackTraits> sink_callback;
   DuckDBThreadCallback<CopyFunctionFinalizeCallbackTraits> finalize_callback;
   std::shared_ptr<ManagedObjectReference> user_extra_info_ref;
+  // TODO(#384): record the database here, as the scalar and table families do.
 
   explicit CopyFunctionInternalExtraInfo(const std::shared_ptr<NapiRefReaper> &env_state)
     : bind_callback(env_state), global_init_callback(env_state), sink_callback(env_state), finalize_callback(env_state) {}

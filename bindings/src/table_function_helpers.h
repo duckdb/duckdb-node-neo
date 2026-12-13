@@ -148,6 +148,8 @@ struct TableFunctionInternalExtraInfo {
   DuckDBThreadCallback<TableFunctionLocalInitCallbackTraits> local_init_callback;
   DuckDBThreadCallback<TableFunctionMainCallbackTraits> main_callback;
   std::shared_ptr<ManagedObjectReference> user_extra_info_ref;
+  // Recorded by register_table_function.
+  duckdb_function_database_record database_record;
 
   explicit TableFunctionInternalExtraInfo(const std::shared_ptr<NapiRefReaper> &env_state)
     : bind_callback(env_state), init_callback(env_state), local_init_callback(env_state), main_callback(env_state) {}

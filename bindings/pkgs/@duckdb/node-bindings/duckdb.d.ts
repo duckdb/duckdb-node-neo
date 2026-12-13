@@ -298,8 +298,11 @@ export interface CatalogEntry {
 
 /**
  * Calls taking a client context throw "Connection disconnected" once its connection
- * is disconnected. A client context from a function callback has no connection, so
- * it is unchecked; use it only during the callback.
+ * is disconnected. For a context from a function callback, that is the connection
+ * running the query, except if the function was registered through more than one
+ * database, or the query runs through another database handle for the same
+ * instance. Such a context is unchecked, as is one from a copy function callback;
+ * use it only during the callback.
  */
 export interface ClientContext {
   __duckdb_type: 'duckdb_client_context';
@@ -365,7 +368,7 @@ export interface ExtractedStatements {
 /**
  * Keeps the connection and database it was opened through from being collected, and
  * stays usable if the connection is disconnected. close_sync on the database closes
- * it. A handle opened through a client context from a function callback is not
+ * it. A handle opened through an unchecked client context (see ClientContext) is not
  * closed with its database, and must be closed with file_handle_close_sync first.
  */
 export interface FileHandle {

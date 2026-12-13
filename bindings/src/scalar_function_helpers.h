@@ -125,6 +125,8 @@ struct ScalarFunctionInternalExtraInfo {
   DuckDBThreadCallback<ScalarFunctionInitCallbackTraits> init_callback;
   DuckDBThreadCallback<ScalarFunctionMainCallbackTraits> main_callback;
   std::shared_ptr<ManagedObjectReference> user_extra_info_ref;
+  // Recorded by register_scalar_function.
+  duckdb_function_database_record database_record;
 
   explicit ScalarFunctionInternalExtraInfo(const std::shared_ptr<NapiRefReaper> &env_state)
     : bind_callback(env_state), init_callback(env_state), main_callback(env_state) {}

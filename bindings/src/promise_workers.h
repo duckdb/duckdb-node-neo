@@ -188,7 +188,17 @@ protected:
     }
     if (duckdb_connect(database_, &connection_)) {
       SetError("Failed to connect");
+      return;
     }
+    duckdb_client_context client_context = nullptr;
+    duckdb_connection_get_client_context(connection_, &client_context);
+    if (!client_context) {
+      duckdb_disconnect(&connection_);
+      SetError("Failed to connect: failed to get client context");
+      return;
+    }
+    connection_id_ = duckdb_client_context_get_connection_id(client_context);
+    duckdb_destroy_client_context(&client_context);
   }
 
   Napi::Value Result() override {
@@ -196,7 +206,7 @@ protected:
       duckdb_disconnect(&connection_);
       throw Napi::Error::New(Env(), "Failed to connect: instance closed");
     }
-    return CreateExternalForConnection(Env(), connection_, database_holder_);
+    return CreateExternalForConnection(Env(), connection_, connection_id_, database_holder_);
   }
 
 private:
@@ -205,6 +215,7 @@ private:
   // Null if the database was already closed.
   duckdb_database database_;
   duckdb_connection connection_ = nullptr;
+  idx_t connection_id_ = 0;
 
 };
 

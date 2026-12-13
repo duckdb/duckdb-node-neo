@@ -3710,10 +3710,13 @@ private:
   // function register_scalar_function(connection: Connection, scalar_function: ScalarFunction): void
   Napi::Value register_scalar_function(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto connection = GetConnectionFromExternal(env, info[0]);
-    auto scalar_function = GetScalarFunctionFromExternal(env, info[1]);
-    if (duckdb_register_scalar_function(connection, scalar_function)) {
+    auto &connection_holder = GetConnectionHolderFromExternal(env, info[0]);
+    auto holder = GetLiveScalarFunctionHolderFromExternal(env, info[1]);
+    if (duckdb_register_scalar_function(connection_holder->connection, holder->scalar_function)) {
       throw Napi::Error::New(env, "Failed to register scalar function");
+    }
+    if (holder->internal_extra_info) {
+      holder->internal_extra_info->database_record.Record(connection_holder->database_holder);
     }
     return env.Undefined();
   }
@@ -3764,7 +3767,7 @@ private:
     if (!client_context) {
       throw Napi::Error::New(env, "Failed to get client context");
     }
-    return CreateExternalForClientContext(env, client_context);
+    return CreateExternalForCallbackClientContext(env, client_context, GetScalarFunctionInternalExtraInfoFromBindInfo(bind_info));
   }
 
   // DUCKDB_C_API void duckdb_scalar_function_set_error(duckdb_function_info info, const char *error);
@@ -3851,7 +3854,7 @@ private:
     if (!client_context) {
       throw Napi::Error::New(env, "Failed to get client context");
     }
-    return CreateExternalForClientContext(env, client_context);
+    return CreateExternalForCallbackClientContext(env, client_context, GetScalarFunctionInternalExtraInfoFromInitInfo(init_info));
   }
 
   // DUCKDB_C_API void *duckdb_scalar_function_init_get_bind_data(duckdb_init_info info);
@@ -4026,10 +4029,13 @@ private:
   // function register_table_function(connection: Connection, table_function: TableFunction): void
   Napi::Value register_table_function(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto connection = GetConnectionFromExternal(env, info[0]);
-    auto table_function = GetTableFunctionFromExternal(env, info[1]);
-    if (duckdb_register_table_function(connection, table_function)) {
+    auto &connection_holder = GetConnectionHolderFromExternal(env, info[0]);
+    auto holder = GetLiveTableFunctionHolderFromExternal(env, info[1]);
+    if (duckdb_register_table_function(connection_holder->connection, holder->table_function)) {
       throw Napi::Error::New(env, "Failed to register table function");
+    }
+    if (holder->internal_extra_info) {
+      holder->internal_extra_info->database_record.Record(connection_holder->database_holder);
     }
     return env.Undefined();
   }
@@ -4056,7 +4062,7 @@ private:
     if (!client_context) {
       throw Napi::Error::New(env, "Failed to get client context");
     }
-    return CreateExternalForClientContext(env, client_context);
+    return CreateExternalForCallbackClientContext(env, client_context, GetTableFunctionInternalExtraInfoFromBindInfo(bind_info));
   }
 
   // DUCKDB_C_API void duckdb_bind_add_result_column(duckdb_bind_info info, const char *name, duckdb_logical_type type);
