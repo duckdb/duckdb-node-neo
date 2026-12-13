@@ -200,7 +200,7 @@ suite('query', () => {
               data(16, validity, [Buffer.from([1, 0b10010001, 0b00101110, 0b00101010, 0b11010111]), Buffer.from([3, 0b11110101]), null]), // 31: bit (x0010001 00101110 00101010 11010111, xxx10101)
               data(1, validity,  [0, 1, null]), // 32: small_enum
               data(2, validity, [0, 299, null]), // 33: medium_enum
-              data(4, validity, [0, useLargeEnum ? 69999 : 1, null]), // 34: large_enum
+              data(useLargeEnum ? 4 : 1, validity, [0, useLargeEnum ? 69999 : 1, null]), // 34: large_enum
               list(validity, [[0n, 0n], [0n, 5n], null], 5, data(4, [true, true, false, false, true], [42, 999, null, null, -42])), // 35: int_array
               list(validity, [[0n, 0n], [0n, 6n], null], 6, data(8, [true, true, true, true, false, true], [42.0, NaN, Infinity, -Infinity, null, -42.0])), // 36: double_array
               list(validity, [[0n, 0n], [0n, 5n], null], 5, data(4, [true, true, true, false, true], [0, 2147483647, -2147483647, null, 19124])), // 37: date_array
@@ -209,7 +209,7 @@ suite('query', () => {
               list(validity, [[0n, 0n], [0n, 4n], null], 4, data(16, [true, true, false, true], ['🦆🦆🦆🦆🦆🦆', 'goose', null, ''])), // 40: varchar_array
               list(validity, [[0n, 0n], [0n, 5n], null], 5,
                 list([true, true, false, true, true], [[0n, 0n], [0n, 5n], null, [5n, 0n], [5n, 5n]], 10,
-                  data(10, [true, true, false, false, true, true, true, false, false, true], [42, 999, null, null, -42, 42, 999, null, null, -42]))), // 41: nested_int_array
+                  data(4, [true, true, false, false, true, true, true, false, false, true], [42, 999, null, null, -42, 42, 999, null, null, -42]))), // 41: nested_int_array
               struct(3, validity, [data(4, [false, true, false], [null, 42, null]), data(16, [false, true, false], [null, '🦆🦆🦆🦆🦆🦆', null])]), // 42: struct
               struct(3, validity, []), // 43: empty_struct
               struct(3, validity, [
