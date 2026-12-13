@@ -1,5 +1,6 @@
 import duckdb from '@duckdb/node-bindings';
 import { DuckDBClientContext } from './DuckDBClientContext';
+import { DuckDBLogicalType } from './DuckDBLogicalType';
 import { DuckDBType } from './DuckDBType';
 import { readValue } from './readValue';
 import { DuckDBValue } from './values';
@@ -46,6 +47,30 @@ export class DuckDBTableFunctionBindInfo {
       name,
       type.toLogicalType().logical_type,
     );
+  }
+  /**
+   * The number of result columns already set. For a COPY FROM table
+   * function, these are the target table's columns.
+   */
+  public get resultColumnCount(): number {
+    return this.getResultColumnCount();
+  }
+  public getResultColumnCount(): number {
+    return duckdb.table_function_bind_get_result_column_count(this.bind_info);
+  }
+  public getResultColumnName(columnIndex: number): string {
+    return duckdb.table_function_bind_get_result_column_name(
+      this.bind_info,
+      columnIndex,
+    );
+  }
+  public getResultColumnType(columnIndex: number): DuckDBType {
+    return DuckDBLogicalType.create(
+      duckdb.table_function_bind_get_result_column_type(
+        this.bind_info,
+        columnIndex,
+      ),
+    ).asType();
   }
   public setBindData(bindData: object) {
     duckdb.bind_set_bind_data(this.bind_info, bindData);

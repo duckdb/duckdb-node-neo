@@ -126,6 +126,35 @@ describe('table functions', () => {
     });
   });
 
+  test('table function (result columns read back in bind)', async () => {
+    await withConnection(async (connection) => {
+      const seen: string[] = [];
+      connection.registerTableFunction(
+        counterFunction({
+          bindFunction: (info) => {
+            seen.push(`before ${info.resultColumnCount}`);
+            info.addResultColumn('my_column', VARCHAR);
+            info.addResultColumn('my_other_column', INTEGER);
+            seen.push(`after ${info.getResultColumnCount()}`);
+            for (let i = 0; i < info.resultColumnCount; i++) {
+              seen.push(
+                `${info.getResultColumnName(i)} ${info.getResultColumnType(i)}`,
+              );
+            }
+            info.setBindData({ rowCount: 0 });
+          },
+        }),
+      );
+      await connection.run('select * from my_func()');
+      expect(seen).toEqual([
+        'before 0',
+        'after 2',
+        'my_column VARCHAR',
+        'my_other_column INTEGER',
+      ]);
+    });
+  });
+
   test('table function (extra info, bind data and init data)', async () => {
     await withConnection(async (connection) => {
       const seen: string[] = [];
