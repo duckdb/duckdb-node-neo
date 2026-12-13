@@ -1,9 +1,9 @@
 import duckdb from '@duckdb/node-bindings';
 import { DuckDBCatalog } from './DuckDBCatalog';
+import { DuckDBCatalogEntry } from './DuckDBCatalogEntry';
 import { DuckDBConfigOptionSetting } from './DuckDBConfigOption';
 import type { DuckDBConnection } from './DuckDBConnection';
 import { DuckDBFileSystem } from './DuckDBFileSystem';
-import { CatalogEntryType } from './enums';
 import { readValue } from './readValue';
 
 /**
@@ -45,9 +45,29 @@ export class DuckDBClientContext {
       this.client_context,
       name,
     );
-    return catalog
-      ? new DuckDBCatalog(catalog, this)
-      : null;
+    if (!catalog) {
+      return null;
+    }
+    // The native catalog stays paired with this context, which the closure
+    // also keeps reachable.
+    return new DuckDBCatalog(
+      duckdb.catalog_get_type_name(catalog),
+      (type, schemaName, entryName) => {
+        const entry = duckdb.catalog_get_entry(
+          catalog,
+          this.client_context,
+          type,
+          schemaName,
+          entryName,
+        );
+        return entry
+          ? new DuckDBCatalogEntry(
+              duckdb.catalog_entry_get_name(entry),
+              duckdb.catalog_entry_get_type(entry),
+            )
+          : null;
+      },
+    );
   }
 
   /**
@@ -80,22 +100,6 @@ export class DuckDBClientContext {
       this,
     );
     return this.cachedFileSystem;
-  }
-
-  /** @internal */
-  getCatalogEntry(
-    catalog: duckdb.Catalog,
-    type: CatalogEntryType,
-    schemaName: string,
-    entryName: string,
-  ): duckdb.CatalogEntry | null {
-    return duckdb.catalog_get_entry(
-      catalog,
-      this.client_context,
-      type,
-      schemaName,
-      entryName,
-    );
   }
 
   public get connectionId(): number {
