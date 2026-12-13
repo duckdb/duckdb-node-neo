@@ -756,6 +756,19 @@ inline duckdb_prepared_statement GetPreparedStatementFromExternal(Napi::Env env,
   return prepared_statement_holder_ptr->destroy_requested ? nullptr : prepared_statement_holder_ptr->prepared;
 }
 
+// For bindings that change the bound values, which an execute in flight reads
+// on its worker thread. Null once destroyed, like the above.
+inline duckdb_prepared_statement GetPreparedStatementToBindFromExternal(Napi::Env env, Napi::Value value) {
+  auto prepared_statement_holder_ptr = GetPreparedStatementHolderFromExternal(env, value);
+  if (prepared_statement_holder_ptr->destroy_requested) {
+    return nullptr;
+  }
+  if (prepared_statement_holder_ptr->in_flight > 0) {
+    throw Napi::Error::New(env, "Prepared statement is executing");
+  }
+  return prepared_statement_holder_ptr->prepared;
+}
+
 // A result can be destroyed explicitly while fetch_chunk is still using it on a
 // worker thread. The worker counts itself in in_flight; an explicit destroy then
 // only sets destroy_requested, and the last worker to finish destroys it. Both

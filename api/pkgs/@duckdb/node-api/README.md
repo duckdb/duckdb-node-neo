@@ -186,6 +186,10 @@ prepared.bindList(3, listValue([10, 11, 12]), LIST(INTEGER));
 const result = await prepared.run();
 ```
 
+A statement runs with the values bound when `run` or `stream` is called.
+Until that finishes, binding or clearing values throws "Prepared statement
+is executing", so await it before binding new values.
+
 or:
 
 ```ts

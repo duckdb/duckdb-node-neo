@@ -1276,6 +1276,11 @@ export function bind_blob(prepared_statement: PreparedStatement, index: number, 
 export function bind_null(prepared_statement: PreparedStatement, index: number): void;
 
 // DUCKDB_C_API duckdb_state duckdb_execute_prepared(duckdb_prepared_statement prepared_statement, duckdb_result *out_result);
+/**
+ * While it is in flight, clear_bindings and the bind_* functions (except
+ * bind_parameter_index) throw "Prepared statement is executing" for this
+ * statement. It executes with the values bound when it was called.
+ */
 export function execute_prepared(prepared_statement: PreparedStatement): Promise<Result>;
 
 // DUCKDB_C_API idx_t duckdb_extract_statements(duckdb_connection connection, const char *query, duckdb_extracted_statements *out_extracted_statements);
@@ -1293,6 +1298,11 @@ export function extract_statements_error(extracted_statements: ExtractedStatemen
 // #ifndef DUCKDB_API_NO_DEPRECATED
 
 // DUCKDB_C_API duckdb_state duckdb_execute_prepared_streaming(duckdb_prepared_statement prepared_statement, duckdb_result *out_result);
+/**
+ * While it is in flight, clear_bindings and the bind_* functions (except
+ * bind_parameter_index) throw "Prepared statement is executing" for this
+ * statement. It executes with the values bound when it was called.
+ */
 export function execute_prepared_streaming(prepared_statement: PreparedStatement): Promise<Result>;
 
 // DUCKDB_C_API duckdb_state duckdb_pending_prepared_streaming(duckdb_prepared_statement prepared_statement, duckdb_pending_result *out_result);
