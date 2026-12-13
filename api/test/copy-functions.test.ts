@@ -203,6 +203,31 @@ suite('copy functions', () => {
     });
   });
 
+  test('registering a name that is already a format does nothing', async () => {
+    await withConnection(async (connection) => {
+      const sinks: string[] = [];
+      const create = (name: string, tag: string) =>
+        DuckDBCopyFunction.create({
+          name,
+          sinkFunction: () => {
+            sinks.push(tag);
+          },
+        });
+      connection.registerCopyFunction(create('my_format', 'first'));
+      connection.registerCopyFunction(create('my_format', 'second'));
+      connection.registerCopyFunction(create('csv', 'csv'));
+      await connection.run(
+        `copy (select 1 as i) to '${path.join(dir, 'out.my_format')}' (format my_format)`,
+      );
+      const csvPath = path.join(dir, 'out.csv');
+      await connection.run(
+        `copy (select 1 as i) to '${csvPath}' (format csv)`,
+      );
+      expect(sinks).toEqual(['first']);
+      expect(fs.readFileSync(csvPath, 'utf8')).toBe('i\n1\n');
+    });
+  });
+
   test('a COPY FROM table function is copied as it is at the call', async () => {
     await withConnection(async (connection) => {
       const reader = new DuckDBTableFunction();
@@ -505,6 +530,28 @@ suite('copy functions', () => {
       );
       expect(ids).toEqual([expected, expected, expected, expected]);
       expect(cached).toEqual([true, true, true, true]);
+    });
+  });
+
+  test('finalize does not run when the COPY fails', async () => {
+    await withConnection(async (connection) => {
+      const events: string[] = [];
+      registerWriter(connection, {
+        sinkFunction: (info) => {
+          events.push('sink');
+          info.setError('my_sink_error');
+        },
+        finalizeFunction: () => {
+          events.push('finalize');
+        },
+      });
+      const filePath = path.join(dir, 'out.my_format');
+      await expect(
+        connection.run(
+          `copy (select 1::integer as i) to '${filePath}' (format my_format)`,
+        ),
+      ).rejects.toThrow('my_sink_error');
+      expect(events).toEqual(['sink']);
     });
   });
 

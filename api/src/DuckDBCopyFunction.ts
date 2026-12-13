@@ -31,7 +31,8 @@ export type DuckDBCopyFinalizeFunction = (
  *
  * For `COPY ... TO`, bind runs once per statement, and global init once per
  * output file (one per partition with `PARTITION_BY`). Sink runs once per
- * chunk, and finalize after the file's last chunk, even with no rows.
+ * chunk, and finalize after the file's last chunk, even with no rows, but
+ * not when the COPY fails.
  */
 export class DuckDBCopyFunction {
   /** @internal */

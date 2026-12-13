@@ -1423,7 +1423,9 @@ calls share. The sink function gets each chunk of rows, which is valid
 only during the call, and finalize runs once the file's rows are in, also
 when there were none. With `PARTITION_BY`, each partition's file gets its
 own global init and finalize. Bind, global init, and finalize are
-optional.
+optional. When the COPY fails, finalize does not run, so a file handle
+opened in global init stays open until it is collected or its instance
+closes.
 
 Write only to `filePath`. When the target file already exists, it is a
 temporary path, and DuckDB renames the file into place after finalize.
@@ -1444,7 +1446,9 @@ set it up fully first.
 
 Registering copies the function into the instance, so it can be destroyed
 afterwards, for example by declaring it with `using`. A copy function
-needs a name, and a sink function or a `copyFromFunction`.
+needs a name, and a sink function or a `copyFromFunction`. Registering a
+name that is already a format, including a built-in one such as `csv`,
+does nothing: the existing format stays.
 
 ### Extract Statements
 
