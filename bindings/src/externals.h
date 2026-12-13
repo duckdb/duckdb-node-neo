@@ -35,6 +35,7 @@ Napi::External<T> CreateExternalWithoutFinalizer(Napi::Env env, const napi_type_
 // The chain is file handle -> file system -> client context -> connection ->
 // database. Explicitly closing or disconnecting a parent still takes effect at
 // once, and closing a database also closes its open file handles first.
+// Vectors likewise hold the owned data chunk they were taken from.
 //
 // Holder state is only read and written on the JS thread.
 
@@ -462,7 +463,8 @@ inline duckdb_database GetDatabaseFromExternal(Napi::Env env, Napi::Value value)
   return database_holder->closed ? nullptr : database_holder->database;
 }
 
-// A data chunk, owned by its external or passed to a callback.
+// A data chunk, owned by its external or passed to a callback. An owned chunk
+// is shared with the vectors taken from it, which keep it alive.
 struct duckdb_data_chunk_holder {
   duckdb_data_chunk chunk;
   bool owned;
@@ -478,50 +480,46 @@ struct duckdb_data_chunk_holder {
   }
 };
 
-inline void FinalizeDataChunkHolder(Napi::BasicEnv, duckdb_data_chunk_holder *data_chunk_holder_ptr) {
-  delete data_chunk_holder_ptr;
-}
-
-inline Napi::External<duckdb_data_chunk_holder> CreateExternalForDataChunk(
+inline Napi::External<std::shared_ptr<duckdb_data_chunk_holder>> CreateExternalForDataChunk(
   Napi::Env env,
   duckdb_data_chunk chunk,
   idx_t row_capacity
 ) {
-  return CreateExternal<duckdb_data_chunk_holder>(env, DataChunkTypeTag,
-    new duckdb_data_chunk_holder { chunk, true, row_capacity, nullptr }, FinalizeDataChunkHolder);
+  return CreateExternalForSharedHolder(env, DataChunkTypeTag, std::shared_ptr<duckdb_data_chunk_holder>(
+    new duckdb_data_chunk_holder { chunk, true, row_capacity, nullptr }));
 }
 
 // A chunk created by this addon, which holds duckdb_vector_size() rows.
-inline Napi::External<duckdb_data_chunk_holder> CreateExternalForCreatedDataChunk(Napi::Env env, duckdb_data_chunk chunk) {
+inline Napi::External<std::shared_ptr<duckdb_data_chunk_holder>> CreateExternalForCreatedDataChunk(Napi::Env env, duckdb_data_chunk chunk) {
   return CreateExternalForDataChunk(env, chunk, duckdb_vector_size());
 }
 
 // A chunk DuckDB filled, whose vectors are known to hold only its rows.
-inline Napi::External<duckdb_data_chunk_holder> CreateExternalForFilledDataChunk(Napi::Env env, duckdb_data_chunk chunk) {
+inline Napi::External<std::shared_ptr<duckdb_data_chunk_holder>> CreateExternalForFilledDataChunk(Napi::Env env, duckdb_data_chunk chunk) {
   return CreateExternalForDataChunk(env, chunk, duckdb_data_chunk_get_size(chunk));
 }
 
-inline Napi::External<duckdb_data_chunk_holder> CreateExternalForCallbackDataChunk(
+inline Napi::External<std::shared_ptr<duckdb_data_chunk_holder>> CreateExternalForCallbackDataChunk(
   Napi::Env env,
   duckdb_data_chunk chunk,
   idx_t row_capacity,
   const DuckDBCallbackScope &callback_scope
 ) {
-  return CreateExternal<duckdb_data_chunk_holder>(env, CallbackDataChunkTypeTag,
-    new duckdb_data_chunk_holder { chunk, false, row_capacity, callback_scope.scope }, FinalizeDataChunkHolder);
+  return CreateExternalForSharedHolder(env, CallbackDataChunkTypeTag, std::shared_ptr<duckdb_data_chunk_holder>(
+    new duckdb_data_chunk_holder { chunk, false, row_capacity, callback_scope.scope }));
 }
 
 // Throws if the chunk was passed to a callback that has returned.
-inline duckdb_data_chunk_holder *GetDataChunkHolderFromExternal(Napi::Env env, Napi::Value value) {
-  auto external = value.As<Napi::External<duckdb_data_chunk_holder>>();
+inline const std::shared_ptr<duckdb_data_chunk_holder> &GetDataChunkHolderFromExternal(Napi::Env env, Napi::Value value) {
+  auto external = value.As<Napi::External<std::shared_ptr<duckdb_data_chunk_holder>>>();
   if (!external.CheckTypeTag(&DataChunkTypeTag) && !external.CheckTypeTag(&CallbackDataChunkTypeTag)) {
     throw Napi::Error::New(env, "Invalid data chunk argument");
   }
-  auto data_chunk_holder_ptr = external.Data();
-  if (data_chunk_holder_ptr->scope && data_chunk_holder_ptr->scope->ended) {
+  auto &data_chunk_holder = *external.Data();
+  if (data_chunk_holder->scope && data_chunk_holder->scope->ended) {
     throw Napi::Error::New(env, "Data chunk used after its callback returned");
   }
-  return data_chunk_holder_ptr;
+  return data_chunk_holder;
 }
 
 inline duckdb_data_chunk GetDataChunkFromExternal(Napi::Env env, Napi::Value value) {
@@ -935,6 +933,8 @@ struct duckdb_vector_holder {
   // Set for a vector from create_vector and the vectors taken from it.
   std::shared_ptr<duckdb_owned_vector> owner;
   uint64_t owner_generation;
+  // Set for a vector from an owned chunk and the vectors taken from it.
+  std::shared_ptr<duckdb_data_chunk_holder> chunk;
   // Null unless the vector came from a callback.
   std::shared_ptr<duckdb_callback_scope> scope;
 };
@@ -1111,12 +1111,15 @@ inline Napi::External<duckdb_vector_holder> CreateExternalForOwnedVector(Napi::E
 inline Napi::External<duckdb_vector_holder> CreateExternalForDataChunkVector(
   Napi::Env env,
   duckdb_vector vector,
-  const duckdb_data_chunk_holder &data_chunk_holder
+  const std::shared_ptr<duckdb_data_chunk_holder> &data_chunk_holder
 ) {
   duckdb_vector_holder holder {};
   holder.vector = vector;
-  holder.row_capacity = data_chunk_holder.row_capacity;
-  holder.scope = data_chunk_holder.scope;
+  holder.row_capacity = data_chunk_holder->row_capacity;
+  if (data_chunk_holder->owned) {
+    holder.chunk = data_chunk_holder;
+  }
+  holder.scope = data_chunk_holder->scope;
   return CreateExternalForVectorHolder(env, std::move(holder));
 }
 
@@ -1136,7 +1139,7 @@ inline Napi::External<duckdb_vector_holder> CreateExternalForCallbackVector(
 
 enum class ChildVectorKind { Struct, Array, List };
 
-// A vector taken from another, which shares its parent's owner and scope.
+// A vector taken from another, which shares its parent's owner, chunk and scope.
 inline Napi::External<duckdb_vector_holder> CreateExternalForChildVector(
   Napi::Env env,
   duckdb_vector child,
@@ -1161,6 +1164,7 @@ inline Napi::External<duckdb_vector_holder> CreateExternalForChildVector(
   }
   holder.owner = parent.owner;
   holder.owner_generation = parent.owner_generation;
+  holder.chunk = parent.chunk;
   holder.scope = parent.scope;
   return CreateExternalForVectorHolder(env, std::move(holder));
 }
