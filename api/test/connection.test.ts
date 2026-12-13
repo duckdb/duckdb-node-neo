@@ -57,6 +57,7 @@ describe('connection', () => {
       const clientContext = connection.clientContext;
       assert.isDefined(clientContext);
       assert.isDefined(clientContext.connectionId);
+      assert.strictEqual(clientContext.connection, connection);
     });
   });
   test('client context is the same object on every access', async () => {

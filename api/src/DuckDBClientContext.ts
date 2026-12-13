@@ -17,7 +17,11 @@ import { readValue } from './readValue';
 export class DuckDBClientContext {
   /** Low-level: the node-bindings `ClientContext`. */
   public readonly client_context: duckdb.ClientContext;
-  private readonly connection: DuckDBConnection | undefined;
+  /**
+   * The connection this context came from; undefined for a function
+   * callback's context.
+   */
+  public readonly connection: DuckDBConnection | undefined;
   private cachedFileSystem: DuckDBFileSystem | undefined;
 
   /**
