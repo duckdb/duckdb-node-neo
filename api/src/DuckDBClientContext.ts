@@ -2,23 +2,24 @@ import duckdb from '@duckdb/node-bindings';
 import { DuckDBCatalog } from './DuckDBCatalog';
 import { DuckDBConfigOptionSetting } from './DuckDBConfigOption';
 import type { DuckDBConnection } from './DuckDBConnection';
-import type { DuckDBFileHandle } from './DuckDBFileHandle';
 import { DuckDBFileSystem } from './DuckDBFileSystem';
 import { CatalogEntryType } from './enums';
 import { readValue } from './readValue';
 
+/**
+ * Its methods, and the catalogs and file systems it returns, throw once its
+ * connection disconnects. A function callback's context belongs to the
+ * connection running the query. It is unchecked if the function was
+ * registered through more than one instance object, or the query runs
+ * through another instance object for the same database, as from
+ * `DuckDBInstance.fromCache`: use it only during the callback.
+ */
 export class DuckDBClientContext {
   private readonly client_context: duckdb.ClientContext;
   private readonly connection: DuckDBConnection | undefined;
   private cachedFileSystem: DuckDBFileSystem | undefined;
 
-  /**
-   * A context from a connection keeps the connection reachable, and its
-   * methods, and the catalogs and file systems it returns, throw once the
-   * connection disconnects. One from a function callback has no
-   * connection, so it and they are unchecked.
-   * @internal
-   */
+  /** @internal */
   constructor(
     client_context: duckdb.ClientContext,
     connection?: DuckDBConnection,
@@ -38,7 +39,7 @@ export class DuckDBClientContext {
    */
   public getCatalog(name: string): DuckDBCatalog | null {
     const catalog = duckdb.client_context_get_catalog(
-      this.checkedClientContext(),
+      this.client_context,
       name,
     );
     return catalog
@@ -53,7 +54,7 @@ export class DuckDBClientContext {
    */
   public getConfigOption(name: string): DuckDBConfigOptionSetting | null {
     const result = duckdb.client_context_get_config_option(
-      this.checkedClientContext(),
+      this.client_context,
       name,
     );
     return result
@@ -69,9 +70,10 @@ export class DuckDBClientContext {
    * same object on every call.
    */
   public getFileSystem(): DuckDBFileSystem {
-    const clientContext = this.checkedClientContext();
+    // A cached file system makes no native call, so check here.
+    this.connection?.assertConnected();
     this.cachedFileSystem ??= new DuckDBFileSystem(
-      duckdb.client_context_get_file_system(clientContext),
+      duckdb.client_context_get_file_system(this.client_context),
       this,
     );
     return this.cachedFileSystem;
@@ -86,32 +88,16 @@ export class DuckDBClientContext {
   ): duckdb.CatalogEntry | null {
     return duckdb.catalog_get_entry(
       catalog,
-      this.checkedClientContext(),
+      this.client_context,
       type,
       schemaName,
       entryName,
     );
   }
 
-  /** The native context, after checking the connection is still open. */
-  private checkedClientContext(): duckdb.ClientContext {
-    this.connection?.assertConnected();
-    return this.client_context;
-  }
-
-  /** @internal */
-  assertCanOpenFiles() {
-    this.connection?.assertCanOpenFiles();
-  }
-
-  /** @internal */
-  trackFileHandle(fileHandle: DuckDBFileHandle) {
-    this.connection?.trackFileHandle(fileHandle);
-  }
-
   public get connectionId(): number {
     return duckdb.client_context_get_connection_id(
-      this.checkedClientContext(),
+      this.client_context,
     );
   }
 }

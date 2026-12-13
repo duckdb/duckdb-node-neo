@@ -4,9 +4,10 @@ import type { DuckDBFileSystem } from './DuckDBFileSystem';
 /**
  * An open file. It stays usable after the connection it was opened through
  * is disconnected. Closing the instance closes it, after which operations
- * throw. A handle opened through a function callback's client context is not
- * closed that way: close it before its instance closes, or using or
- * collecting it afterwards can crash the process.
+ * throw. A handle opened through an unchecked client context (see
+ * `DuckDBClientContext`) is not closed that way: close it before its
+ * instance closes, or using or collecting it afterwards can crash the
+ * process.
  */
 export class DuckDBFileHandle {
   private readonly file_handle: duckdb.FileHandle;

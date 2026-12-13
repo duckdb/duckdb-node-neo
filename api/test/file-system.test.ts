@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, expect, suite, test } from 'vitest';
 import {
   DuckDBClientContext,
+  DuckDBFileHandle,
   DuckDBFileSystem,
   DuckDBInstance,
   DuckDBTableFunction,
@@ -400,6 +401,80 @@ suite('file system', () => {
     instance.closeSync();
     expect(() => open.size).toThrow('File handle closed');
     expect(() => alreadyClosed.size).toThrow('File handle closed');
+  });
+
+  /** Keeps the file system of a callback, and a handle opened through it. */
+  function keepCallbackFileSystem(filePath: string) {
+    const kept: { fileSystem?: DuckDBFileSystem; handle?: DuckDBFileHandle } =
+      {};
+    const tableFunction = DuckDBTableFunction.create({
+      name: 'keep_file_system',
+      bindFunction: (info) => {
+        kept.fileSystem = info.clientContext.fileSystem;
+        kept.handle = kept.fileSystem.openSync(filePath, [FileFlag.READ]);
+        info.addResultColumn('x', VARCHAR);
+      },
+      initFunction: () => {},
+      mainFunction: (_info, output) => {
+        output.rowCount = 0;
+      },
+    });
+    return { kept, tableFunction };
+  }
+
+  test('a callback file system throws once the connection disconnects', async () => {
+    const instance = await DuckDBInstance.create();
+    try {
+      const filePath = path.join(dir, 'callback_disconnected.txt');
+      fs.writeFileSync(filePath, 'x');
+      const connection = await instance.connect();
+      const { kept, tableFunction } = keepCallbackFileSystem(filePath);
+      connection.registerTableFunction(tableFunction);
+      await connection.run('SELECT * FROM keep_file_system()');
+      using handle = kept.handle!;
+      connection.disconnectSync();
+      expect(() =>
+        kept.fileSystem!.openSync(filePath, [FileFlag.READ]),
+      ).toThrow('Connection disconnected');
+      expect(handle.size).toBe(1);
+    } finally {
+      instance.closeSync();
+    }
+  });
+
+  test('a callback file system throws once the instance closes', async () => {
+    const instance = await DuckDBInstance.create();
+    const connection = await instance.connect();
+    try {
+      const filePath = path.join(dir, 'callback_instance_closed.txt');
+      fs.writeFileSync(filePath, 'x');
+      const { kept, tableFunction } = keepCallbackFileSystem(filePath);
+      connection.registerTableFunction(tableFunction);
+      await connection.run('SELECT * FROM keep_file_system()');
+      kept.handle!.closeSync();
+      instance.closeSync();
+      expect(() =>
+        kept.fileSystem!.openSync(filePath, [FileFlag.READ]),
+      ).toThrow('Instance closed');
+    } finally {
+      connection.disconnectSync();
+    }
+  });
+
+  test('closing the instance closes handles opened in a callback', async () => {
+    const instance = await DuckDBInstance.create();
+    const filePath = path.join(dir, 'callback_instance_closes.txt');
+    fs.writeFileSync(filePath, 'x');
+    const connection = await instance.connect();
+    const { kept, tableFunction } = keepCallbackFileSystem(filePath);
+    connection.registerTableFunction(tableFunction);
+    await connection.run('SELECT * FROM keep_file_system()');
+    using handle = kept.handle!;
+    expect(handle.size).toBe(1);
+    connection.disconnectSync();
+
+    instance.closeSync();
+    expect(() => handle.size).toThrow('File handle closed');
   });
 
   test('use the file system of a table function callback', async () => {
