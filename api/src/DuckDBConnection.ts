@@ -21,7 +21,11 @@ import { DuckDBType } from './DuckDBType';
 import { DuckDBValue } from './values';
 
 export class DuckDBConnection {
-  private readonly connection: duckdb.Connection;
+  /**
+   * Low-level: the node-bindings `Connection`. Disconnect with
+   * `disconnectSync` rather than the bindings, so this object knows.
+   */
+  public readonly connection: duckdb.Connection;
   private readonly preparedStatements: DuckDBPreparedStatementWeakRefCollection;
   /** The instance this connection was opened from. */
   public readonly instance: DuckDBInstance;

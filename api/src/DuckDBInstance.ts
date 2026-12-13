@@ -5,11 +5,12 @@ import { DuckDBInstanceCache } from './DuckDBInstanceCache';
 import { DuckDBLogStorage } from './DuckDBLogStorage';
 
 export class DuckDBInstance {
-  private readonly db: duckdb.Database;
+  /** Low-level: the node-bindings `Database`. */
+  public readonly database: duckdb.Database;
 
   /** Low-level: wraps a node-bindings `Database`. */
-  constructor(db: duckdb.Database) {
-    this.db = db;
+  constructor(database: duckdb.Database) {
+    this.database = database;
   }
 
   public static async create(
@@ -28,11 +29,11 @@ export class DuckDBInstance {
   }
 
   public async connect(): Promise<DuckDBConnection> {
-    return new DuckDBConnection(await duckdb.connect(this.db), this);
+    return new DuckDBConnection(await duckdb.connect(this.database), this);
   }
 
   public registerLogStorage(logStorage: DuckDBLogStorage) {
-    duckdb.register_log_storage(this.db, logStorage.log_storage);
+    duckdb.register_log_storage(this.database, logStorage.log_storage);
   }
 
   /**
@@ -41,7 +42,7 @@ export class DuckDBInstance {
    * instance; the first error is then thrown.
    */
   public closeSync() {
-    duckdb.close_sync(this.db);
+    duckdb.close_sync(this.database);
   }
 
   /** Same as closeSync; lets `using` close the instance. */

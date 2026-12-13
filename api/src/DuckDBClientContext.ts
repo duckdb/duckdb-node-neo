@@ -15,7 +15,8 @@ import { readValue } from './readValue';
  * `DuckDBInstance.fromCache`: use it only during the callback.
  */
 export class DuckDBClientContext {
-  private readonly client_context: duckdb.ClientContext;
+  /** Low-level: the node-bindings `ClientContext`. */
+  public readonly client_context: duckdb.ClientContext;
   private readonly connection: DuckDBConnection | undefined;
   private cachedFileSystem: DuckDBFileSystem | undefined;
 
