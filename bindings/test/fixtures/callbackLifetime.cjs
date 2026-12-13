@@ -415,7 +415,7 @@ const scenarios = {
     duckdb.data_chunk_set_size(chunk, 1);
     expectEqual('chunk size', duckdb.data_chunk_get_size(chunk), 1);
     const list = duckdb.data_chunk_get_vector(chunk, 1);
-    duckdb.list_vector_set_size(list, 0);
+    duckdb.list_vector_set_size(list, 1);
     duckdb.vector_get_data(duckdb.list_vector_get_child(list), 8);
     duckdb.vector_get_data(duckdb.struct_vector_get_child(vector, 0), 8);
     expectEqual('kept data', new BigInt64Array(data.buffer, data.byteOffset, 1)[0], 7n);

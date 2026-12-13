@@ -1237,13 +1237,13 @@ private:
   // function client_context_get_catalog(context: ClientContext, catalog_name: string): Catalog | null
   Napi::Value client_context_get_catalog(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto context = GetClientContextFromExternal(env, info[0]);
+    auto &client_context_holder = GetConnectedClientContextHolderFromExternal(env, info[0]);
     std::string catalog_name = info[1].As<Napi::String>();
-    auto catalog = duckdb_client_context_get_catalog(context, catalog_name.c_str());
+    auto catalog = duckdb_client_context_get_catalog(client_context_holder->client_context, catalog_name.c_str());
     if (!catalog) {
       return env.Null();
     }
-    return CreateExternalForCatalog(env, catalog);
+    return CreateExternalForCatalog(env, catalog, client_context_holder);
   }
 
   // DUCKDB_C_API const char *duckdb_catalog_get_type_name(duckdb_catalog catalog);
@@ -1258,8 +1258,11 @@ private:
   // function catalog_get_entry(catalog: Catalog, context: ClientContext, entry_type: CatalogEntryType, schema_name: string, entry_name: string): CatalogEntry | null
   Napi::Value catalog_get_entry(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto catalog = GetCatalogFromExternal(env, info[0]);
-    auto context = GetClientContextFromExternal(env, info[1]);
+    auto catalog_holder_ptr = GetCatalogHolderFromExternal(env, info[0]);
+    auto &client_context_holder = GetConnectedClientContextHolderFromExternal(env, info[1]);
+    CheckCatalogMatchesClientContext(env, *catalog_holder_ptr, client_context_holder);
+    auto catalog = catalog_holder_ptr->catalog;
+    auto context = client_context_holder->client_context;
     auto entry_type = GetUInt32FromNumber(env, info[2].As<Napi::Number>(), "entry_type");
     if (entry_type > DUCKDB_CATALOG_ENTRY_TYPE_DATABASE) {
       throw Napi::RangeError::New(env, "Invalid catalog entry type");
@@ -1935,7 +1938,7 @@ private:
     if (!data_chunk) {
       throw Napi::Error::New(env, "Failed to create data chunk. One or more column types are not supported.");
     }
-    return CreateExternalForDataChunk(env, data_chunk);
+    return CreateExternalForCreatedDataChunk(env, data_chunk);
   }
 
   // DUCKDB_C_API void duckdb_destroy_data_chunk(duckdb_data_chunk *chunk);
@@ -1963,14 +1966,14 @@ private:
   // function data_chunk_get_vector(chunk: DataChunk, column_index: number): Vector
   Napi::Value data_chunk_get_vector(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    const std::shared_ptr<duckdb_callback_scope> *scope;
-    auto chunk = GetDataChunkFromExternal(env, info[0], &scope);
+    auto data_chunk_holder_ptr = GetDataChunkHolderFromExternal(env, info[0]);
+    auto chunk = data_chunk_holder_ptr->chunk;
     auto column_index = info[1].As<Napi::Number>().Uint32Value();
     auto vector = duckdb_data_chunk_get_vector(chunk, column_index);
     if (!vector) {
       ThrowIndexOutOfRange(env, column_index, duckdb_data_chunk_get_column_count(chunk), "column");
     }
-    return CreateExternalForChildVector(env, vector, scope);
+    return CreateExternalForDataChunkVector(env, vector, *data_chunk_holder_ptr);
   }
 
   // DUCKDB_C_API idx_t duckdb_data_chunk_get_size(duckdb_data_chunk chunk);
@@ -3541,7 +3544,7 @@ private:
     if (!chunk) {
       throw Napi::Error::New(env, "Failed to get data chunk. Only supported for materialized results.");
     }
-    return CreateExternalForDataChunk(env, chunk);
+    return CreateExternalForFilledDataChunk(env, chunk);
   }
 
   // DUCKDB_C_API bool duckdb_result_is_streaming(duckdb_result result);
@@ -5229,7 +5232,7 @@ private:
     if (!vector) {
       throw Napi::Error::New(env, "Failed to create vector");
     }
-    return CreateExternalForVector(env, vector);
+    return CreateExternalForOwnedVector(env, vector, capacity);
   }
 
   // DUCKDB_C_API void duckdb_destroy_vector(duckdb_vector *vector);
@@ -5248,9 +5251,11 @@ private:
   // function vector_get_data(vector: Vector, byte_count: number): Uint8Array
   Napi::Value vector_get_data(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto vector = GetVectorFromExternal(env, info[0]);
+    auto vector_holder_ptr = GetVectorHolderFromExternal(env, info[0]);
     auto byte_count = info[1].As<Napi::Number>().Uint32Value();
-    void *data = duckdb_vector_get_data(vector);
+    CheckByteRangeInBounds(env, 0, byte_count, GetVectorDataByteCapacity(*vector_holder_ptr),
+      "Vector data range out of bounds");
+    void *data = duckdb_vector_get_data(vector_holder_ptr->vector);
     return Napi::Buffer<uint8_t>::NewOrCopy(env, reinterpret_cast<uint8_t*>(data), byte_count);
   }
 
@@ -5258,9 +5263,11 @@ private:
   // function vector_get_validity(vector: Vector, byte_count: number): Uint8Array
   Napi::Value vector_get_validity(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto vector = GetVectorFromExternal(env, info[0]);
+    auto vector_holder_ptr = GetVectorHolderFromExternal(env, info[0]);
     auto byte_count = info[1].As<Napi::Number>().Uint32Value();
-    uint64_t *data = duckdb_vector_get_validity(vector);
+    CheckByteRangeInBounds(env, 0, byte_count, GetVectorValidityByteCapacity(*vector_holder_ptr),
+      "Vector validity range out of bounds");
+    uint64_t *data = duckdb_vector_get_validity(vector_holder_ptr->vector);
     if (!data) {
       return env.Null();
     }
@@ -5280,16 +5287,8 @@ private:
   // function vector_assign_string_element(vector: Vector, index: number, str: string): void
   Napi::Value vector_assign_string_element(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto vector = GetVectorFromExternal(env, info[0]);
     auto index = info[1].As<Napi::Number>().Uint32Value();
-    // Not bounds-checked: the C API exposes no capacity for a vector, and the
-    // two candidates are both wrong. duckdb_vector_size() is the capacity of a
-    // vector in a data chunk but not of a list child vector, which
-    // list_vector_reserve grows past it, and list_vector_get_size is the
-    // current length rather than what is allocated. An index past the end
-    // writes past the vector's data. The api package derives this index from a
-    // loop bound, so it cannot reach that; a caller using the bindings
-    // directly must bound it themselves.
+    auto vector = GetStringVectorRowFromExternal(env, info[0], index);
     std::string str = info[2].As<Napi::String>();
     auto size = str.size();
     // Use the _len variant to handle embedded null characters.
@@ -5301,16 +5300,8 @@ private:
   // function vector_assign_string_element_len(vector: Vector, index: number, data: Uint8Array): void
   Napi::Value vector_assign_string_element_len(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto vector = GetVectorFromExternal(env, info[0]);
     auto index = info[1].As<Napi::Number>().Uint32Value();
-    // Not bounds-checked: the C API exposes no capacity for a vector, and the
-    // two candidates are both wrong. duckdb_vector_size() is the capacity of a
-    // vector in a data chunk but not of a list child vector, which
-    // list_vector_reserve grows past it, and list_vector_get_size is the
-    // current length rather than what is allocated. An index past the end
-    // writes past the vector's data. The api package derives this index from a
-    // loop bound, so it cannot reach that; a caller using the bindings
-    // directly must bound it themselves.
+    auto vector = GetStringVectorRowFromExternal(env, info[0], index);
     auto array = info[2].As<Napi::Uint8Array>();
     auto data = reinterpret_cast<const char *>(array.Data());
     auto length = array.ByteLength();
@@ -5325,10 +5316,9 @@ private:
   // function list_vector_get_child(vector: Vector): Vector
   Napi::Value list_vector_get_child(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    const std::shared_ptr<duckdb_callback_scope> *scope;
-    auto vector = GetVectorFromExternal(env, info[0], &scope);
-    auto child = duckdb_list_vector_get_child(vector);
-    return CreateExternalForChildVector(env, child, scope);
+    auto vector_holder_ptr = GetVectorHolderFromExternal(env, info[0]);
+    auto child = duckdb_list_vector_get_child(vector_holder_ptr->vector);
+    return CreateExternalForChildVector(env, child, *vector_holder_ptr, ChildVectorKind::List);
   }
 
   // DUCKDB_C_API idx_t duckdb_list_vector_get_size(duckdb_vector vector);
@@ -5364,29 +5354,20 @@ private:
   // function struct_vector_get_child(vector: Vector, index: number): Vector
   Napi::Value struct_vector_get_child(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    const std::shared_ptr<duckdb_callback_scope> *scope;
-    auto vector = GetVectorFromExternal(env, info[0], &scope);
+    auto vector_holder_ptr = GetVectorHolderFromExternal(env, info[0]);
     auto index = info[1].As<Napi::Number>().Uint32Value();
-    // Deliberately not bounds-checked, unlike the other indexed accessors. A
-    // vector does not carry a child count, so the check would have to
-    // materialize and destroy its logical type on every call -- about 30ns,
-    // against 3ns for the call it guards. Out of range is also not dangerous
-    // here: duckdb throws, node-addon-api catches it, and the caller gets "A
-    // native exception was thrown". Uninformative, but not a crash, and
-    // unreachable from the api package, whose only call site walks
-    // 0..struct_type_child_count.
-    auto child = duckdb_struct_vector_get_child(vector, index);
-    return CreateExternalForChildVector(env, child, scope);
+    CheckIndexInRange(env, index, vector_holder_ptr->struct_child_count, "struct entry");
+    auto child = duckdb_struct_vector_get_child(vector_holder_ptr->vector, index);
+    return CreateExternalForChildVector(env, child, *vector_holder_ptr, ChildVectorKind::Struct);
   }
 
   // DUCKDB_C_API duckdb_vector duckdb_array_vector_get_child(duckdb_vector vector);
   // function array_vector_get_child(vector: Vector): Vector
   Napi::Value array_vector_get_child(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    const std::shared_ptr<duckdb_callback_scope> *scope;
-    auto vector = GetVectorFromExternal(env, info[0], &scope);
-    auto child = duckdb_array_vector_get_child(vector);
-    return CreateExternalForChildVector(env, child, scope);
+    auto vector_holder_ptr = GetVectorHolderFromExternal(env, info[0]);
+    auto child = duckdb_array_vector_get_child(vector_holder_ptr->vector);
+    return CreateExternalForChildVector(env, child, *vector_holder_ptr, ChildVectorKind::Array);
   }
 
   // DUCKDB_C_API void duckdb_slice_vector(duckdb_vector vector, duckdb_selection_vector sel, idx_t len);
@@ -5399,9 +5380,21 @@ private:
   // function vector_reference_value(vector: Vector, value: Value): void
   Napi::Value vector_reference_value(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto vector = GetVectorFromExternal(env, info[0]);
+    auto vector_holder_ptr = GetVectorHolderFromExternal(env, info[0]);
     auto value = GetValueFromExternal(env, info[1]);
-    duckdb_vector_reference_value(vector, value);
+    auto &owner = vector_holder_ptr->owner;
+    if (!owner || owner->vector != vector_holder_ptr->vector) {
+      throw Napi::Error::New(env, "vector_reference_value accepts only a vector from create_vector");
+    }
+    OwnedLogicalType vector_type(duckdb_vector_get_column_type(vector_holder_ptr->vector));
+    if (!LayoutsMatch(vector_type.type, duckdb_get_value_type(value))) {
+      throw Napi::Error::New(env, "vector_reference_value needs a value of the vector's type");
+    }
+    duckdb_vector_reference_value(vector_holder_ptr->vector, value);
+    // One row, in new memory.
+    vector_holder_ptr->row_capacity = 1;
+    owner->generation++;
+    vector_holder_ptr->owner_generation = owner->generation;
     return env.Undefined();
   }
 
@@ -5487,12 +5480,17 @@ private:
   // function copy_data_to_vector(target_vector: Vector, target_byte_offset: number, source_buffer: ArrayBuffer, source_byte_offset: number, source_byte_count: number): void
   Napi::Value copy_data_to_vector(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto target_vector = GetVectorFromExternal(env, info[0]);
+    auto target_vector_holder_ptr = GetVectorHolderFromExternal(env, info[0]);
     auto target_byte_offset = info[1].As<Napi::Number>().Uint32Value();
-    auto source_data = reinterpret_cast<uint8_t*>(info[2].As<Napi::ArrayBuffer>().Data());
+    auto source_buffer = info[2].As<Napi::ArrayBuffer>();
     auto source_byte_offset = info[3].As<Napi::Number>().Uint32Value();
     auto source_byte_count = info[4].As<Napi::Number>().Uint32Value();
-    auto target_data = reinterpret_cast<uint8_t*>(duckdb_vector_get_data(target_vector));
+    CheckByteRangeInBounds(env, source_byte_offset, source_byte_count, source_buffer.ByteLength(),
+      "Source data range out of bounds");
+    CheckByteRangeInBounds(env, target_byte_offset, source_byte_count, GetVectorDataByteCapacity(*target_vector_holder_ptr),
+      "Vector data range out of bounds");
+    auto source_data = reinterpret_cast<uint8_t*>(source_buffer.Data());
+    auto target_data = reinterpret_cast<uint8_t*>(duckdb_vector_get_data(target_vector_holder_ptr->vector));
     memcpy(target_data + target_byte_offset, source_data + source_byte_offset, source_byte_count);
     return env.Undefined();
   }
@@ -5501,12 +5499,21 @@ private:
   // function copy_data_to_vector_validity(target_vector: Vector, target_byte_offset: number, source_buffer: ArrayBuffer, source_byte_offset: number, source_byte_count: number): void
   Napi::Value copy_data_to_vector_validity(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto target_vector = GetVectorFromExternal(env, info[0]);
+    auto target_vector_holder_ptr = GetVectorHolderFromExternal(env, info[0]);
     auto target_byte_offset = info[1].As<Napi::Number>().Uint32Value();
-    auto source_data = reinterpret_cast<uint8_t*>(info[2].As<Napi::ArrayBuffer>().Data());
+    auto source_buffer = info[2].As<Napi::ArrayBuffer>();
     auto source_byte_offset = info[3].As<Napi::Number>().Uint32Value();
     auto source_byte_count = info[4].As<Napi::Number>().Uint32Value();
-    auto target_data = reinterpret_cast<uint8_t*>(duckdb_vector_get_validity(target_vector));
+    CheckByteRangeInBounds(env, source_byte_offset, source_byte_count, source_buffer.ByteLength(),
+      "Source data range out of bounds");
+    CheckByteRangeInBounds(env, target_byte_offset, source_byte_count, GetVectorValidityByteCapacity(*target_vector_holder_ptr),
+      "Vector validity range out of bounds");
+    auto source_data = reinterpret_cast<uint8_t*>(source_buffer.Data());
+    auto target_data = reinterpret_cast<uint8_t*>(duckdb_vector_get_validity(target_vector_holder_ptr->vector));
+    // Null until vector_ensure_validity_writable.
+    if (!target_data) {
+      throw Napi::Error::New(env, "Vector validity is not writable; call vector_ensure_validity_writable first");
+    }
     memcpy(target_data + target_byte_offset, source_data + source_byte_offset, source_byte_count);
     return env.Undefined();
   }

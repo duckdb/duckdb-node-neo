@@ -3,7 +3,9 @@
 #include "napi_setup.h"
 #include "duckdb.h"
 #include "type_tags.h"
+#include <cstdint>
 #include <memory>
+#include <string>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -128,39 +130,6 @@ T GetCallbackInfoFromExternal(Napi::Env env, const napi_type_tag &type_tag, Napi
   return holder_ptr->handle;
 }
 
-// For data chunks and vectors, which come either from a callback, under
-// callback_type_tag, or from elsewhere, under type_tag. If scope_out is given, it
-// is set to the callback's scope, or to null.
-template<typename T>
-T GetPossiblyCallbackHandleFromExternal(
-  Napi::Env env,
-  const napi_type_tag &type_tag,
-  const napi_type_tag &callback_type_tag,
-  Napi::Value value,
-  const char *error_message,
-  const char *ended_message,
-  const std::shared_ptr<duckdb_callback_scope> **scope_out
-) {
-  auto external = value.As<Napi::External<void>>();
-  if (external.CheckTypeTag(&type_tag)) {
-    if (scope_out) {
-      *scope_out = nullptr;
-    }
-    return static_cast<T>(external.Data());
-  }
-  if (!external.CheckTypeTag(&callback_type_tag)) {
-    throw Napi::Error::New(env, error_message);
-  }
-  auto holder_ptr = static_cast<duckdb_callback_handle_holder<T>*>(external.Data());
-  if (holder_ptr->scope->ended) {
-    throw Napi::Error::New(env, ended_message);
-  }
-  if (scope_out) {
-    *scope_out = &holder_ptr->scope;
-  }
-  return holder_ptr->handle;
-}
-
 inline void FinalizeAppender(Napi::BasicEnv, duckdb_appender appender) {
   if (appender) {
     duckdb_appender_destroy(&appender);
@@ -174,18 +143,6 @@ inline Napi::External<_duckdb_appender> CreateExternalForAppender(Napi::Env env,
 
 inline duckdb_appender GetAppenderFromExternal(Napi::Env env, Napi::Value value) {
   return GetDataFromExternal<_duckdb_appender>(env, AppenderTypeTag, value, "Invalid appender argument");
-}
-
-inline void FinalizeCatalog(Napi::BasicEnv, duckdb_catalog catalog) {
-  duckdb_destroy_catalog(&catalog);
-}
-
-inline Napi::External<_duckdb_catalog> CreateExternalForCatalog(Napi::Env env, duckdb_catalog catalog) {
-  return CreateExternal<_duckdb_catalog>(env, CatalogTypeTag, catalog, FinalizeCatalog);
-}
-
-inline duckdb_catalog GetCatalogFromExternal(Napi::Env env, Napi::Value value) {
-  return GetDataFromExternal<_duckdb_catalog>(env, CatalogTypeTag, value, "Invalid catalog argument");
 }
 
 inline void FinalizeCatalogEntry(Napi::BasicEnv, duckdb_catalog_entry entry) {
@@ -379,6 +336,67 @@ inline const std::shared_ptr<duckdb_client_context_holder> &GetConnectedClientCo
   return client_context_holder;
 }
 
+// Keeps the client context the catalog came from, and through it the database.
+struct duckdb_catalog_holder {
+  duckdb_catalog catalog;
+  std::shared_ptr<duckdb_client_context_holder> client_context_holder;
+
+  ~duckdb_catalog_holder() {
+    duckdb_destroy_catalog(&catalog);
+  }
+};
+
+inline void FinalizeCatalogHolder(Napi::BasicEnv, duckdb_catalog_holder *catalog_holder_ptr) {
+  delete catalog_holder_ptr;
+}
+
+inline Napi::External<duckdb_catalog_holder> CreateExternalForCatalog(
+  Napi::Env env,
+  duckdb_catalog catalog,
+  std::shared_ptr<duckdb_client_context_holder> client_context_holder
+) {
+  return CreateExternal<duckdb_catalog_holder>(env, CatalogTypeTag,
+    new duckdb_catalog_holder { catalog, std::move(client_context_holder) }, FinalizeCatalogHolder);
+}
+
+inline duckdb_catalog_holder *GetCatalogHolderFromExternal(Napi::Env env, Napi::Value value) {
+  return GetDataFromExternal<duckdb_catalog_holder>(env, CatalogTypeTag, value, "Invalid catalog argument");
+}
+
+inline duckdb_catalog GetCatalogFromExternal(Napi::Env env, Napi::Value value) {
+  return GetCatalogHolderFromExternal(env, value)->catalog;
+}
+
+// Null for a callback client context whose connection was not found.
+inline duckdb_database_holder *GetDatabaseHolderOfClientContext(const duckdb_client_context_holder &client_context_holder) {
+  auto &connection_holder = client_context_holder.connection_holder;
+  return connection_holder ? connection_holder->database_holder.get() : nullptr;
+}
+
+// Throws unless the catalog's database is open and is the client context's. If
+// either database is unknown, only the catalog's own client context passes.
+inline void CheckCatalogMatchesClientContext(
+  Napi::Env env,
+  const duckdb_catalog_holder &catalog_holder,
+  const std::shared_ptr<duckdb_client_context_holder> &client_context_holder
+) {
+  auto catalog_database_holder_ptr = GetDatabaseHolderOfClientContext(*catalog_holder.client_context_holder);
+  if (catalog_database_holder_ptr && catalog_database_holder_ptr->closed) {
+    throw Napi::Error::New(env, "Instance closed");
+  }
+  if (client_context_holder == catalog_holder.client_context_holder) {
+    return;
+  }
+  auto database_holder_ptr = GetDatabaseHolderOfClientContext(*client_context_holder);
+  if (!catalog_database_holder_ptr || !database_holder_ptr) {
+    throw Napi::Error::New(env,
+      "Catalog's instance is unknown; use the client context the catalog came from");
+  }
+  if (database_holder_ptr != catalog_database_holder_ptr) {
+    throw Napi::Error::New(env, "Catalog belongs to a different instance than the client context");
+  }
+}
+
 // The database a function was registered through, for finding the connection of
 // a callback client context by its connection id. Kept in each family's internal
 // extra info, which DuckDB shares with every registered copy of the function and
@@ -444,33 +462,70 @@ inline duckdb_database GetDatabaseFromExternal(Napi::Env env, Napi::Value value)
   return database_holder->closed ? nullptr : database_holder->database;
 }
 
-inline void FinalizeDataChunk(Napi::BasicEnv, duckdb_data_chunk chunk) {
-  if (chunk) {
-    duckdb_destroy_data_chunk(&chunk);
-    chunk = nullptr;
+// A data chunk, owned by its external or passed to a callback.
+struct duckdb_data_chunk_holder {
+  duckdb_data_chunk chunk;
+  bool owned;
+  // The rows every vector of the chunk is known to hold.
+  idx_t row_capacity;
+  // Null unless passed to a callback.
+  std::shared_ptr<duckdb_callback_scope> scope;
+
+  ~duckdb_data_chunk_holder() {
+    if (owned) {
+      duckdb_destroy_data_chunk(&chunk);
+    }
   }
+};
+
+inline void FinalizeDataChunkHolder(Napi::BasicEnv, duckdb_data_chunk_holder *data_chunk_holder_ptr) {
+  delete data_chunk_holder_ptr;
 }
 
-inline Napi::External<_duckdb_data_chunk> CreateExternalForDataChunk(Napi::Env env, duckdb_data_chunk chunk) {
-  return CreateExternal<_duckdb_data_chunk>(env, DataChunkTypeTag, chunk, FinalizeDataChunk);
-}
-
-inline Napi::External<duckdb_callback_handle_holder<duckdb_data_chunk>> CreateExternalForCallbackDataChunk(
+inline Napi::External<duckdb_data_chunk_holder> CreateExternalForDataChunk(
   Napi::Env env,
   duckdb_data_chunk chunk,
+  idx_t row_capacity
+) {
+  return CreateExternal<duckdb_data_chunk_holder>(env, DataChunkTypeTag,
+    new duckdb_data_chunk_holder { chunk, true, row_capacity, nullptr }, FinalizeDataChunkHolder);
+}
+
+// A chunk created by this addon, which holds duckdb_vector_size() rows.
+inline Napi::External<duckdb_data_chunk_holder> CreateExternalForCreatedDataChunk(Napi::Env env, duckdb_data_chunk chunk) {
+  return CreateExternalForDataChunk(env, chunk, duckdb_vector_size());
+}
+
+// A chunk DuckDB filled, whose vectors are known to hold only its rows.
+inline Napi::External<duckdb_data_chunk_holder> CreateExternalForFilledDataChunk(Napi::Env env, duckdb_data_chunk chunk) {
+  return CreateExternalForDataChunk(env, chunk, duckdb_data_chunk_get_size(chunk));
+}
+
+inline Napi::External<duckdb_data_chunk_holder> CreateExternalForCallbackDataChunk(
+  Napi::Env env,
+  duckdb_data_chunk chunk,
+  idx_t row_capacity,
   const DuckDBCallbackScope &callback_scope
 ) {
-  return CreateExternalForCallbackHandle(env, CallbackDataChunkTypeTag, chunk, callback_scope);
+  return CreateExternal<duckdb_data_chunk_holder>(env, CallbackDataChunkTypeTag,
+    new duckdb_data_chunk_holder { chunk, false, row_capacity, callback_scope.scope }, FinalizeDataChunkHolder);
 }
 
 // Throws if the chunk was passed to a callback that has returned.
-inline duckdb_data_chunk GetDataChunkFromExternal(
-  Napi::Env env,
-  Napi::Value value,
-  const std::shared_ptr<duckdb_callback_scope> **scope_out = nullptr
-) {
-  return GetPossiblyCallbackHandleFromExternal<duckdb_data_chunk>(env, DataChunkTypeTag, CallbackDataChunkTypeTag, value,
-    "Invalid data chunk argument", "Data chunk used after its callback returned", scope_out);
+inline duckdb_data_chunk_holder *GetDataChunkHolderFromExternal(Napi::Env env, Napi::Value value) {
+  auto external = value.As<Napi::External<duckdb_data_chunk_holder>>();
+  if (!external.CheckTypeTag(&DataChunkTypeTag) && !external.CheckTypeTag(&CallbackDataChunkTypeTag)) {
+    throw Napi::Error::New(env, "Invalid data chunk argument");
+  }
+  auto data_chunk_holder_ptr = external.Data();
+  if (data_chunk_holder_ptr->scope && data_chunk_holder_ptr->scope->ended) {
+    throw Napi::Error::New(env, "Data chunk used after its callback returned");
+  }
+  return data_chunk_holder_ptr;
+}
+
+inline duckdb_data_chunk GetDataChunkFromExternal(Napi::Env env, Napi::Value value) {
+  return GetDataChunkHolderFromExternal(env, value)->chunk;
 }
 
 inline void FinalizeExtractedStatements(Napi::BasicEnv, duckdb_extracted_statements extracted_statements) {
@@ -518,8 +573,7 @@ struct duckdb_file_handle_holder {
 
 // Null if the file system's client context has no connection.
 inline duckdb_database_holder *GetDatabaseHolderOfFileSystem(const std::shared_ptr<duckdb_file_system_holder> &file_system_holder) {
-  auto &connection_holder = file_system_holder->client_context_holder->connection_holder;
-  return connection_holder ? connection_holder->database_holder.get() : nullptr;
+  return GetDatabaseHolderOfClientContext(*file_system_holder->client_context_holder);
 }
 
 inline void DestroyFileHandleOfHolder(duckdb_file_handle_holder *file_handle_holder_ptr) {
@@ -847,53 +901,320 @@ inline duckdb_value GetValueFromExternal(Napi::Env env, Napi::Value value) {
   return GetDataFromExternal<_duckdb_value>(env, ValueTypeTag, value, "Invalid value argument");
 }
 
-inline void FinalizeVector(Napi::BasicEnv, duckdb_vector vector) {
-  if (vector) {
+// Vectors
+//
+// The C API can't report a vector's capacity, so each vector external records
+// the rows its vector is known to hold, and the raw data functions check
+// against that.
+
+// Shared by a vector from create_vector and the vectors taken from it, which
+// keep it alive.
+struct duckdb_owned_vector {
+  duckdb_vector vector;
+  // Bumped by vector_reference_value, which frees the vectors taken from it.
+  uint64_t generation = 0;
+
+  ~duckdb_owned_vector() {
     duckdb_destroy_vector(&vector);
-    vector = nullptr;
+  }
+};
+
+struct duckdb_vector_holder {
+  duckdb_vector vector;
+  // Bytes per row of the vector's own data; zero for types without any.
+  idx_t element_width;
+  bool is_string;
+  // Zero unless the vector is an ARRAY.
+  idx_t array_size;
+  // Zero unless the vector is stored as a struct (STRUCT, UNION, VARIANT).
+  idx_t struct_child_count;
+  // The vector holds row_capacity rows, or, if list_parent is set,
+  // list_vector_get_size(list_parent) * row_capacity rows.
+  idx_t row_capacity;
+  duckdb_vector list_parent;
+  // Set for a vector from create_vector and the vectors taken from it.
+  std::shared_ptr<duckdb_owned_vector> owner;
+  uint64_t owner_generation;
+  // Null unless the vector came from a callback.
+  std::shared_ptr<duckdb_callback_scope> scope;
+};
+
+inline uint64_t SaturatingMultiply(uint64_t a, uint64_t b) {
+  if (a != 0 && b > UINT64_MAX / a) {
+    return UINT64_MAX;
+  }
+  return a * b;
+}
+
+// Zero for types whose data is in child vectors, or that a vector doesn't hold.
+inline idx_t GetElementWidth(duckdb_type type_id, duckdb_logical_type logical_type) {
+  switch (type_id) {
+    case DUCKDB_TYPE_BOOLEAN:
+    case DUCKDB_TYPE_TINYINT:
+    case DUCKDB_TYPE_UTINYINT:
+      return 1;
+    case DUCKDB_TYPE_SMALLINT:
+    case DUCKDB_TYPE_USMALLINT:
+      return 2;
+    case DUCKDB_TYPE_INTEGER:
+    case DUCKDB_TYPE_UINTEGER:
+    case DUCKDB_TYPE_FLOAT:
+    case DUCKDB_TYPE_DATE:
+    // Stored as INTEGER
+    case DUCKDB_TYPE_SQLNULL:
+      return 4;
+    case DUCKDB_TYPE_BIGINT:
+    case DUCKDB_TYPE_UBIGINT:
+    case DUCKDB_TYPE_DOUBLE:
+    case DUCKDB_TYPE_TIMESTAMP:
+    case DUCKDB_TYPE_TIMESTAMP_S:
+    case DUCKDB_TYPE_TIMESTAMP_MS:
+    case DUCKDB_TYPE_TIMESTAMP_NS:
+    case DUCKDB_TYPE_TIMESTAMP_TZ:
+    case DUCKDB_TYPE_TIMESTAMP_TZ_NS:
+    case DUCKDB_TYPE_TIME:
+    case DUCKDB_TYPE_TIME_NS:
+    case DUCKDB_TYPE_TIME_TZ:
+      return 8;
+    case DUCKDB_TYPE_INTERVAL:
+    case DUCKDB_TYPE_HUGEINT:
+    case DUCKDB_TYPE_UHUGEINT:
+    case DUCKDB_TYPE_UUID:
+    // list_entry_t: offset and length
+    case DUCKDB_TYPE_LIST:
+    case DUCKDB_TYPE_MAP:
+    // string_t
+    case DUCKDB_TYPE_VARCHAR:
+    case DUCKDB_TYPE_BLOB:
+    case DUCKDB_TYPE_BIT:
+    case DUCKDB_TYPE_BIGNUM:
+    case DUCKDB_TYPE_GEOMETRY:
+      return 16;
+    case DUCKDB_TYPE_DECIMAL:
+      return GetElementWidth(duckdb_decimal_internal_type(logical_type), nullptr);
+    case DUCKDB_TYPE_ENUM:
+      return GetElementWidth(duckdb_enum_internal_type(logical_type), nullptr);
+    default:
+      return 0;
   }
 }
 
-// A vector created in its own right, which owns its memory and is destroyed when
-// it is collected. Contrast with the borrowed form below.
-inline Napi::External<_duckdb_vector> CreateExternalForVector(Napi::Env env, duckdb_vector vector) {
-  return CreateExternal<_duckdb_vector>(env, VectorTypeTag, vector, FinalizeVector);
-}
-
-inline Napi::External<_duckdb_vector> CreateExternalForVectorWithoutFinalizer(Napi::Env env, duckdb_vector vector) {
-  // A vector belonging to a data chunk lives as long as that chunk and must not
-  // be destroyed on its own. Both forms share a type tag, since either can be
-  // passed wherever a vector is accepted; only ownership differs.
-  return CreateExternalWithoutFinalizer<_duckdb_vector>(env, VectorTypeTag, vector);
-}
-
-inline Napi::External<duckdb_callback_handle_holder<duckdb_vector>> CreateExternalForCallbackVector(
-  Napi::Env env,
-  duckdb_vector vector,
-  const std::shared_ptr<duckdb_callback_scope> &scope
-) {
-  return CreateExternalForCallbackHandle(env, CallbackVectorTypeTag, vector, scope);
-}
-
-// A vector belonging to a data chunk or to another vector, in the callback scope
-// of its parent if it has one.
-inline Napi::Value CreateExternalForChildVector(
-  Napi::Env env,
-  duckdb_vector vector,
-  const std::shared_ptr<duckdb_callback_scope> *scope
-) {
-  if (scope) {
-    return CreateExternalForCallbackVector(env, vector, *scope);
+inline bool IsStringType(duckdb_type type_id) {
+  switch (type_id) {
+    case DUCKDB_TYPE_VARCHAR:
+    case DUCKDB_TYPE_BLOB:
+    case DUCKDB_TYPE_BIT:
+    case DUCKDB_TYPE_BIGNUM:
+    case DUCKDB_TYPE_GEOMETRY:
+      return true;
+    default:
+      return false;
   }
-  return CreateExternalForVectorWithoutFinalizer(env, vector);
 }
 
-// Throws if the vector came from a callback that has returned.
-inline duckdb_vector GetVectorFromExternal(
+// Destroys a logical type the C API handed over.
+class OwnedLogicalType {
+public:
+  explicit OwnedLogicalType(duckdb_logical_type type) : type(type) {}
+  ~OwnedLogicalType() {
+    duckdb_destroy_logical_type(&type);
+  }
+  OwnedLogicalType(const OwnedLogicalType &) = delete;
+  OwnedLogicalType &operator=(const OwnedLogicalType &) = delete;
+
+  duckdb_logical_type type;
+};
+
+// Whether values of the two types are laid out the same in a vector. Names
+// (of struct fields, union members, enum values) don't matter.
+inline bool LayoutsMatch(duckdb_logical_type a, duckdb_logical_type b) {
+  auto type_id = duckdb_get_type_id(a);
+  if (type_id != duckdb_get_type_id(b)) {
+    return false;
+  }
+  switch (type_id) {
+    case DUCKDB_TYPE_DECIMAL:
+      return duckdb_decimal_internal_type(a) == duckdb_decimal_internal_type(b);
+    case DUCKDB_TYPE_ENUM:
+      return duckdb_enum_internal_type(a) == duckdb_enum_internal_type(b);
+    case DUCKDB_TYPE_LIST:
+      return LayoutsMatch(OwnedLogicalType(duckdb_list_type_child_type(a)).type,
+        OwnedLogicalType(duckdb_list_type_child_type(b)).type);
+    case DUCKDB_TYPE_MAP:
+      return LayoutsMatch(OwnedLogicalType(duckdb_map_type_key_type(a)).type,
+          OwnedLogicalType(duckdb_map_type_key_type(b)).type)
+        && LayoutsMatch(OwnedLogicalType(duckdb_map_type_value_type(a)).type,
+          OwnedLogicalType(duckdb_map_type_value_type(b)).type);
+    case DUCKDB_TYPE_ARRAY:
+      return duckdb_array_type_array_size(a) == duckdb_array_type_array_size(b)
+        && LayoutsMatch(OwnedLogicalType(duckdb_array_type_child_type(a)).type,
+          OwnedLogicalType(duckdb_array_type_child_type(b)).type);
+    case DUCKDB_TYPE_STRUCT: {
+      auto count = duckdb_struct_type_child_count(a);
+      if (count != duckdb_struct_type_child_count(b)) {
+        return false;
+      }
+      for (idx_t i = 0; i < count; i++) {
+        if (!LayoutsMatch(OwnedLogicalType(duckdb_struct_type_child_type(a, i)).type,
+            OwnedLogicalType(duckdb_struct_type_child_type(b, i)).type)) {
+          return false;
+        }
+      }
+      return true;
+    }
+    case DUCKDB_TYPE_UNION: {
+      auto count = duckdb_union_type_member_count(a);
+      if (count != duckdb_union_type_member_count(b)) {
+        return false;
+      }
+      for (idx_t i = 0; i < count; i++) {
+        if (!LayoutsMatch(OwnedLogicalType(duckdb_union_type_member_type(a, i)).type,
+            OwnedLogicalType(duckdb_union_type_member_type(b, i)).type)) {
+          return false;
+        }
+      }
+      return true;
+    }
+    default:
+      return true;
+  }
+}
+
+inline void FinalizeVectorHolder(Napi::BasicEnv, duckdb_vector_holder *vector_holder_ptr) {
+  delete vector_holder_ptr;
+}
+
+// Fills in the fields that come from the vector's type.
+inline Napi::External<duckdb_vector_holder> CreateExternalForVectorHolder(Napi::Env env, duckdb_vector_holder holder) {
+  OwnedLogicalType logical_type(duckdb_vector_get_column_type(holder.vector));
+  auto type_id = duckdb_get_type_id(logical_type.type);
+  holder.element_width = GetElementWidth(type_id, logical_type.type);
+  holder.is_string = IsStringType(type_id);
+  holder.array_size = type_id == DUCKDB_TYPE_ARRAY ? duckdb_array_type_array_size(logical_type.type) : 0;
+  holder.struct_child_count = duckdb_struct_type_child_count(logical_type.type);
+  auto &type_tag = holder.scope ? CallbackVectorTypeTag : VectorTypeTag;
+  return CreateExternal<duckdb_vector_holder>(env, type_tag, new duckdb_vector_holder(std::move(holder)),
+    FinalizeVectorHolder);
+}
+
+// A vector from create_vector.
+inline Napi::External<duckdb_vector_holder> CreateExternalForOwnedVector(Napi::Env env, duckdb_vector vector, idx_t capacity) {
+  auto owner = std::make_shared<duckdb_owned_vector>();
+  owner->vector = vector;
+  duckdb_vector_holder holder {};
+  holder.vector = vector;
+  holder.row_capacity = capacity;
+  holder.owner = std::move(owner);
+  return CreateExternalForVectorHolder(env, std::move(holder));
+}
+
+inline Napi::External<duckdb_vector_holder> CreateExternalForDataChunkVector(
   Napi::Env env,
-  Napi::Value value,
-  const std::shared_ptr<duckdb_callback_scope> **scope_out = nullptr
+  duckdb_vector vector,
+  const duckdb_data_chunk_holder &data_chunk_holder
 ) {
-  return GetPossiblyCallbackHandleFromExternal<duckdb_vector>(env, VectorTypeTag, CallbackVectorTypeTag, value,
-    "Invalid vector argument", "Vector used after its callback returned", scope_out);
+  duckdb_vector_holder holder {};
+  holder.vector = vector;
+  holder.row_capacity = data_chunk_holder.row_capacity;
+  holder.scope = data_chunk_holder.scope;
+  return CreateExternalForVectorHolder(env, std::move(holder));
+}
+
+// A vector passed to a callback on its own, such as a scalar function's output.
+inline Napi::External<duckdb_vector_holder> CreateExternalForCallbackVector(
+  Napi::Env env,
+  duckdb_vector vector,
+  idx_t row_capacity,
+  const DuckDBCallbackScope &callback_scope
+) {
+  duckdb_vector_holder holder {};
+  holder.vector = vector;
+  holder.row_capacity = row_capacity;
+  holder.scope = callback_scope.scope;
+  return CreateExternalForVectorHolder(env, std::move(holder));
+}
+
+enum class ChildVectorKind { Struct, Array, List };
+
+// A vector taken from another, which shares its parent's owner and scope.
+inline Napi::External<duckdb_vector_holder> CreateExternalForChildVector(
+  Napi::Env env,
+  duckdb_vector child,
+  const duckdb_vector_holder &parent,
+  ChildVectorKind kind
+) {
+  duckdb_vector_holder holder {};
+  holder.vector = child;
+  switch (kind) {
+    case ChildVectorKind::Struct:
+      holder.row_capacity = parent.row_capacity;
+      holder.list_parent = parent.list_parent;
+      break;
+    case ChildVectorKind::Array:
+      holder.row_capacity = SaturatingMultiply(parent.row_capacity, parent.array_size);
+      holder.list_parent = parent.list_parent;
+      break;
+    case ChildVectorKind::List:
+      holder.row_capacity = 1;
+      holder.list_parent = parent.vector;
+      break;
+  }
+  holder.owner = parent.owner;
+  holder.owner_generation = parent.owner_generation;
+  holder.scope = parent.scope;
+  return CreateExternalForVectorHolder(env, std::move(holder));
+}
+
+// Throws if the vector's callback has returned, or vector_reference_value has
+// replaced its parent's data.
+inline duckdb_vector_holder *GetVectorHolderFromExternal(Napi::Env env, Napi::Value value) {
+  auto external = value.As<Napi::External<duckdb_vector_holder>>();
+  if (!external.CheckTypeTag(&VectorTypeTag) && !external.CheckTypeTag(&CallbackVectorTypeTag)) {
+    throw Napi::Error::New(env, "Invalid vector argument");
+  }
+  auto vector_holder_ptr = external.Data();
+  if (vector_holder_ptr->scope && vector_holder_ptr->scope->ended) {
+    throw Napi::Error::New(env, "Vector used after its callback returned");
+  }
+  auto &owner = vector_holder_ptr->owner;
+  if (owner && vector_holder_ptr->owner_generation != owner->generation) {
+    throw Napi::Error::New(env, "Vector used after vector_reference_value replaced its parent's data");
+  }
+  return vector_holder_ptr;
+}
+
+inline duckdb_vector GetVectorFromExternal(Napi::Env env, Napi::Value value) {
+  return GetVectorHolderFromExternal(env, value)->vector;
+}
+
+inline uint64_t GetVectorRowCapacity(const duckdb_vector_holder &vector_holder) {
+  if (!vector_holder.list_parent) {
+    return vector_holder.row_capacity;
+  }
+  return SaturatingMultiply(duckdb_list_vector_get_size(vector_holder.list_parent), vector_holder.row_capacity);
+}
+
+inline uint64_t GetVectorDataByteCapacity(const duckdb_vector_holder &vector_holder) {
+  return SaturatingMultiply(GetVectorRowCapacity(vector_holder), vector_holder.element_width);
+}
+
+// A validity mask holds a bit per row, in 64-bit words.
+inline uint64_t GetVectorValidityByteCapacity(const duckdb_vector_holder &vector_holder) {
+  auto rows = GetVectorRowCapacity(vector_holder);
+  return (rows / 64 + (rows % 64 != 0 ? 1 : 0)) * 8;
+}
+
+// Throws unless the vector holds strings and the row is within its bound.
+inline duckdb_vector GetStringVectorRowFromExternal(Napi::Env env, Napi::Value value, uint64_t row_index) {
+  auto vector_holder_ptr = GetVectorHolderFromExternal(env, value);
+  if (!vector_holder_ptr->is_string) {
+    throw Napi::Error::New(env, "Vector does not hold strings");
+  }
+  auto row_capacity = GetVectorRowCapacity(*vector_holder_ptr);
+  if (row_index >= row_capacity) {
+    throw Napi::RangeError::New(env,
+      "Vector row index " + std::to_string(row_index) + " is out of range (capacity: " +
+      std::to_string(row_capacity) + ")");
+  }
+  return vector_holder_ptr->vector;
 }

@@ -70,6 +70,13 @@ inline void CheckValidityRowInRange(Napi::Env env, const Napi::Uint8Array &mask,
   }
 }
 
+// Throws unless offset + count <= limit, without overflowing.
+inline void CheckByteRangeInBounds(Napi::Env env, uint64_t offset, uint64_t count, uint64_t limit, const char *message) {
+  if (offset > limit || count > limit - offset) {
+    throw Napi::RangeError::New(env, message);
+  }
+}
+
 // Errors from binding a prepared statement parameter
 
 // Call when a duckdb_bind_* function reports failure. The code alone says only

@@ -123,7 +123,8 @@ struct CopyFunctionSinkCallbackTraits {
       env.Undefined(),
       {
         CreateExternalForCopyFunctionSinkInfo(env, payload.info, callback_scope),
-        CreateExternalForCallbackDataChunk(env, payload.input, callback_scope)
+        CreateExternalForCallbackDataChunk(env, payload.input, duckdb_data_chunk_get_size(payload.input),
+          callback_scope)
       }
     );
   }

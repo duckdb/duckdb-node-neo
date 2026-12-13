@@ -24,9 +24,9 @@ export type CreateDuckDBVectorFn = (
 export const vectorRegistry: { create?: CreateDuckDBVectorFn } = {};
 
 /**
- * Wraps a native vector. `itemCount` is not checked against the vector, so
- * it must come from the vector's owner (a data chunk's size, a list's child
- * size); too large a count reads and writes outside the vector.
+ * Wraps a native vector. `itemCount` must come from the vector's owner (a
+ * data chunk's size, a list's child size); the bindings throw if it is more
+ * than the vector holds.
  */
 export function createDuckDBVector(
   vector: duckdb.Vector,

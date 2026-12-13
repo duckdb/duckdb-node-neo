@@ -1,0 +1,241 @@
+// Reads and writes outside a vector's memory, or pairs a catalog with another
+// instance's client context. Without the checks these crash the process.
+//
+// Run as: node --expose-gc vectorBounds.cjs <scenario>, with the bindings
+// package resolvable from the working directory.
+
+const duckdb = require('@duckdb/node-bindings');
+
+const scenario = process.argv[2];
+
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+async function collect() {
+  for (let i = 0; i < 4; i++) {
+    gc();
+    await tick();
+  }
+  // Reuse freed memory, so a use after free reads something other than the
+  // old contents.
+  const junk = [];
+  for (let i = 0; i < 2000; i++) {
+    junk.push(Buffer.alloc(256, 0x41));
+  }
+}
+
+const dataMessage = 'Vector data range out of bounds';
+
+function expectThrows(label, fn, message) {
+  try {
+    fn();
+  } catch (e) {
+    if (e.message === message) {
+      return;
+    }
+    throw new Error(`${label}: threw "${e.message}", expected "${message}"`);
+  }
+  throw new Error(`${label}: did not throw, expected "${message}"`);
+}
+
+function integerChunkVector() {
+  const chunk = duckdb.create_data_chunk([duckdb.create_logical_type(duckdb.Type.INTEGER)]);
+  return { chunk, vector: duckdb.data_chunk_get_vector(chunk, 0) };
+}
+
+const scenarios = {
+  async null_validity_write() {
+    const { vector } = integerChunkVector();
+    expectThrows(
+      'copy to validity',
+      () => duckdb.copy_data_to_vector_validity(vector, 0, new ArrayBuffer(8), 0, 8),
+      'Vector validity is not writable; call vector_ensure_validity_writable first',
+    );
+  },
+
+  async catalog_other_instance_closed() {
+    const dbA = await duckdb.open(':memory:');
+    const connA = await duckdb.connect(dbA);
+    const dbB = await duckdb.open(':memory:');
+    const connB = await duckdb.connect(dbB);
+    await duckdb.query(connA, 'begin');
+    const catalogA = duckdb.client_context_get_catalog(duckdb.connection_get_client_context(connA), 'memory');
+    duckdb.disconnect_sync(connA);
+    duckdb.close_sync(dbA);
+    const contextB = duckdb.connection_get_client_context(connB);
+    expectThrows(
+      'lookup through another instance',
+      () => duckdb.catalog_get_entry(catalogA, contextB, duckdb.CatalogEntryType.TABLE, 'main', 't'),
+      'Instance closed',
+    );
+    duckdb.disconnect_sync(connB);
+    duckdb.close_sync(dbB);
+  },
+
+  // The issue's repros: an INTEGER chunk column holds 8,192 bytes.
+  async chunk_vector_over_read() {
+    const { vector } = integerChunkVector();
+    expectThrows('read', () => duckdb.vector_get_data(vector, 200_000_000), dataMessage);
+    expectThrows('validity read', () => duckdb.vector_get_validity(vector, 200_000_000),
+      'Vector validity range out of bounds');
+  },
+
+  async chunk_vector_over_write() {
+    const { vector } = integerChunkVector();
+    expectThrows(
+      'write',
+      () => duckdb.copy_data_to_vector(vector, 0, new ArrayBuffer(4_000_000), 0, 4_000_000),
+      dataMessage,
+    );
+    duckdb.vector_ensure_validity_writable(vector);
+    expectThrows(
+      'validity write',
+      () => duckdb.copy_data_to_vector_validity(vector, 0, new ArrayBuffer(4_000_000), 0, 4_000_000),
+      'Vector validity range out of bounds',
+    );
+  },
+
+  // vector_reference_value replaces the vector's memory with one row.
+  async reference_value_shrinks() {
+    const vector = duckdb.create_vector(duckdb.create_logical_type(duckdb.Type.INTEGER), 1_000_000);
+    duckdb.vector_reference_value(vector, duckdb.create_int32(7));
+    expectThrows('read', () => duckdb.vector_get_data(vector, 4_000_000), dataMessage);
+    expectThrows(
+      'write',
+      () => duckdb.copy_data_to_vector(vector, 0, new ArrayBuffer(4_000_000), 0, 4_000_000),
+      dataMessage,
+    );
+  },
+
+  async reference_value_on_chunk_vector() {
+    const { vector } = integerChunkVector();
+    expectThrows(
+      'reference',
+      () => duckdb.vector_reference_value(vector, duckdb.create_int32(7)),
+      'vector_reference_value accepts only a vector from create_vector',
+    );
+  },
+
+  // Referencing an INTEGER value left a STRUCT vector without struct memory.
+  async reference_value_of_another_type() {
+    const int = duckdb.create_logical_type(duckdb.Type.INTEGER);
+    const vector = duckdb.create_vector(duckdb.create_struct_type([int], ['a']), 1);
+    expectThrows(
+      'reference',
+      () => duckdb.vector_reference_value(vector, duckdb.create_int32(7)),
+      "vector_reference_value needs a value of the vector's type",
+    );
+    duckdb.vector_get_data(duckdb.struct_vector_get_child(vector, 0), 4);
+  },
+
+  // vector_reference_value frees the vectors taken from the old memory.
+  async child_after_reference_value() {
+    const int = duckdb.create_logical_type(duckdb.Type.INTEGER);
+    const structType = duckdb.create_struct_type([int], ['a']);
+    const vector = duckdb.create_vector(structType, 1_000_000);
+    const child = duckdb.struct_vector_get_child(vector, 0);
+    const value = duckdb.create_struct_value(structType, [duckdb.create_int32(7)]);
+    duckdb.vector_reference_value(vector, value);
+    await collect();
+    const message = "Vector used after vector_reference_value replaced its parent's data";
+    expectThrows('read', () => duckdb.vector_get_data(child, 4_000_000), message);
+    expectThrows(
+      'write',
+      () => duckdb.copy_data_to_vector(child, 0, new ArrayBuffer(4_000_000), 0, 4_000_000),
+      message,
+    );
+    const newChild = duckdb.struct_vector_get_child(vector, 0);
+    const data = duckdb.vector_get_data(newChild, 4);
+    if (new Int32Array(data.buffer, data.byteOffset, 1)[0] !== 7) {
+      throw new Error('new child does not read the referenced value');
+    }
+  },
+
+  // A child keeps a vector from create_vector alive.
+  async child_outlives_parent() {
+    const int = duckdb.create_logical_type(duckdb.Type.INTEGER);
+    let parent = duckdb.create_vector(duckdb.create_list_type(int), 4);
+    duckdb.list_vector_reserve(parent, 1_000_000);
+    duckdb.list_vector_set_size(parent, 1_000_000);
+    const child = duckdb.list_vector_get_child(parent);
+    parent = null;
+    await collect();
+    duckdb.copy_data_to_vector(child, 0, new Int32Array(1_000_000).fill(9).buffer, 0, 4_000_000);
+    const data = duckdb.vector_get_data(child, 4_000_000);
+    if (new Int32Array(data.buffer, data.byteOffset, 1_000_000)[999_999] !== 9) {
+      throw new Error('child lost its data');
+    }
+  },
+
+  async string_row_out_of_range() {
+    const vector = duckdb.create_vector(duckdb.create_logical_type(duckdb.Type.VARCHAR), 4);
+    const message = 'Vector row index 1000000 is out of range (capacity: 4)';
+    expectThrows('assign', () => duckdb.vector_assign_string_element(vector, 1_000_000, 'x'), message);
+    expectThrows(
+      'assign len',
+      () => duckdb.vector_assign_string_element_len(vector, 1_000_000, new Uint8Array([120])),
+      message,
+    );
+  },
+
+  // A string_t is 16 bytes, more than an INTEGER row.
+  async string_into_integer_vector() {
+    const vector = duckdb.create_vector(duckdb.create_logical_type(duckdb.Type.INTEGER), 1);
+    expectThrows(
+      'assign',
+      () => duckdb.vector_assign_string_element(vector, 0, 'a string longer than twelve bytes'),
+      'Vector does not hold strings',
+    );
+  },
+
+  // DuckDB flattens a constant ARRAY argument to hold only the input's rows.
+  async flattened_constant_array() {
+    const db = await duckdb.open();
+    const connection = await duckdb.connect(db);
+    const outcomes = [];
+    const scalar_function = duckdb.create_scalar_function();
+    duckdb.scalar_function_set_name(scalar_function, 'f');
+    duckdb.scalar_function_add_parameter(
+      scalar_function,
+      duckdb.create_array_type(duckdb.create_logical_type(duckdb.Type.INTEGER), 1000),
+    );
+    duckdb.scalar_function_set_return_type(scalar_function, duckdb.create_logical_type(duckdb.Type.INTEGER));
+    duckdb.scalar_function_set_function(scalar_function, (_info, input) => {
+      const child = duckdb.array_vector_get_child(duckdb.data_chunk_get_vector(input, 0));
+      const bytes = duckdb.data_chunk_get_size(input) * 1000 * 4;
+      outcomes.push(duckdb.vector_get_data(child, bytes).length === bytes);
+      for (const fn of [
+        () => duckdb.vector_get_data(child, 2048 * 1000 * 4),
+        () => duckdb.copy_data_to_vector(child, 0, new ArrayBuffer(2048 * 1000 * 4), 0, 2048 * 1000 * 4),
+      ]) {
+        try {
+          fn();
+          outcomes.push('no error');
+        } catch (e) {
+          outcomes.push(e.message);
+        }
+      }
+    });
+    duckdb.register_scalar_function(connection, scalar_function);
+    await duckdb.query(connection, 'select f(range(1000)::INTEGER[1000]) from range(3)');
+    duckdb.disconnect_sync(connection);
+    duckdb.close_sync(db);
+    const expected = JSON.stringify([true, dataMessage, dataMessage]);
+    if (JSON.stringify(outcomes) !== expected) {
+      throw new Error(`outcomes ${JSON.stringify(outcomes)}, expected ${expected}`);
+    }
+  },
+};
+
+const run = scenarios[scenario];
+if (!run) {
+  console.error(`unknown scenario: ${scenario}`);
+  process.exit(2);
+}
+run()
+  .then(() => {
+    console.log('done');
+  })
+  .catch((e) => {
+    console.error(e && e.stack ? e.stack : String(e));
+    process.exit(1);
+  });

@@ -619,7 +619,7 @@ protected:
   }
 
   Napi::Value Result() override {
-    return CreateExternalForDataChunk(Env(), data_chunk_);
+    return CreateExternalForFilledDataChunk(Env(), data_chunk_);
   }
 
 private:

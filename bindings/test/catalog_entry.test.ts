@@ -168,3 +168,123 @@ suite('catalog entry', () => {
     expect(metadata).toEqual(Array(10).fill({ name: 'test_table', type: duckdb.CatalogEntryType.TABLE }));
   });
 });
+
+suite('catalog and client context pairing', () => {
+  test('another connection to the same instance can look up entries', async () => {
+    await withConnection(async (connection, db) => {
+      await duckdb.query(connection, 'CREATE TABLE t(i INTEGER)');
+      const other = await duckdb.connect(db);
+      try {
+        await duckdb.query(connection, 'BEGIN TRANSACTION');
+        await duckdb.query(other, 'BEGIN TRANSACTION');
+        const catalog = duckdb.client_context_get_catalog(
+          duckdb.connection_get_client_context(connection),
+          'memory',
+        )!;
+        const entry = duckdb.catalog_get_entry(
+          catalog,
+          duckdb.connection_get_client_context(other),
+          duckdb.CatalogEntryType.TABLE,
+          'main',
+          't',
+        );
+        expect(duckdb.catalog_entry_get_name(entry!)).toBe('t');
+        await duckdb.query(other, 'ROLLBACK');
+        await duckdb.query(connection, 'ROLLBACK');
+      } finally {
+        duckdb.disconnect_sync(other);
+      }
+    });
+  });
+  test("throws for another instance's client context", async () => {
+    await withConnection(async (connection) => {
+      await withConnection(async (other) => {
+        await duckdb.query(connection, 'BEGIN TRANSACTION');
+        const catalog = duckdb.client_context_get_catalog(
+          duckdb.connection_get_client_context(connection),
+          'memory',
+        )!;
+        expect(() =>
+          duckdb.catalog_get_entry(
+            catalog,
+            duckdb.connection_get_client_context(other),
+            duckdb.CatalogEntryType.TABLE,
+            'main',
+            't',
+          ),
+        ).toThrowError('Catalog belongs to a different instance than the client context');
+        await duckdb.query(connection, 'ROLLBACK');
+      });
+    });
+  });
+  test('throws once the instance is closed', async () => {
+    const db = await duckdb.open();
+    const connection = await duckdb.connect(db);
+    await duckdb.query(connection, 'BEGIN TRANSACTION');
+    const context = duckdb.connection_get_client_context(connection);
+    const catalog = duckdb.client_context_get_catalog(context, 'memory')!;
+    // The connection stays open, so only the close is reported.
+    duckdb.close_sync(db);
+    expect(() =>
+      duckdb.catalog_get_entry(catalog, context, duckdb.CatalogEntryType.TABLE, 'main', 't'),
+    ).toThrowError('Instance closed');
+    duckdb.disconnect_sync(connection);
+  });
+  test('a callback client context with no known instance accepts only itself', async () => {
+    // Registered through two databases, so the callback's client context has
+    // no known instance.
+    const outcomes: string[] = [];
+    const db1 = await duckdb.open();
+    const db2 = await duckdb.open();
+    const connection1 = await duckdb.connect(db1);
+    const connection2 = await duckdb.connect(db2);
+    try {
+      const other_context = duckdb.connection_get_client_context(connection2);
+      const scalar_function = duckdb.create_scalar_function();
+      duckdb.scalar_function_set_name(scalar_function, 'lookup');
+      duckdb.scalar_function_set_return_type(
+        scalar_function,
+        duckdb.create_logical_type(duckdb.Type.BOOLEAN),
+      );
+      duckdb.scalar_function_set_bind(scalar_function, (info) => {
+        const context = duckdb.scalar_function_get_client_context(info);
+        const catalog = duckdb.client_context_get_catalog(context, 'memory')!;
+        const entry = duckdb.catalog_get_entry(
+          catalog,
+          context,
+          duckdb.CatalogEntryType.TABLE,
+          'main',
+          't',
+        );
+        outcomes.push(duckdb.catalog_entry_get_name(entry!));
+        try {
+          duckdb.catalog_get_entry(
+            catalog,
+            other_context,
+            duckdb.CatalogEntryType.TABLE,
+            'main',
+            't',
+          );
+          outcomes.push('no error');
+        } catch (e) {
+          outcomes.push((e as Error).message);
+        }
+      });
+      duckdb.scalar_function_set_function(scalar_function, () => {});
+      duckdb.register_scalar_function(connection1, scalar_function);
+      duckdb.register_scalar_function(connection2, scalar_function);
+      duckdb.destroy_scalar_function_sync(scalar_function);
+      await duckdb.query(connection2, 'CREATE TABLE t(i INTEGER)');
+      await duckdb.query(connection2, 'select lookup() where false');
+      expect(outcomes).toEqual([
+        't',
+        "Catalog's instance is unknown; use the client context the catalog came from",
+      ]);
+    } finally {
+      duckdb.disconnect_sync(connection1);
+      duckdb.disconnect_sync(connection2);
+      duckdb.close_sync(db1);
+      duckdb.close_sync(db2);
+    }
+  });
+});
