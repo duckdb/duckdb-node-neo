@@ -12,11 +12,15 @@ class PromiseWorker : public Napi::AsyncWorker {
 
 public:
 
-  PromiseWorker(Napi::Env env) : AsyncWorker(env), deferred_(Napi::Promise::Deferred::New(env)) {
+  PromiseWorker(Napi::Env env) : AsyncWorker(env) {
   }
 
+  // Call once, right after Queue(). The deferred is created here rather than
+  // in the constructor: a deferred that is never settled leaks, and a derived
+  // constructor can throw (for example, for a destroyed handle).
   Napi::Promise Promise() {
-    return deferred_.Promise();
+    deferred_.emplace(Napi::Promise::Deferred::New(Env()));
+    return deferred_->Promise();
   }
 
 protected:
@@ -26,19 +30,19 @@ protected:
 
   void OnOK() override {
     try {
-      deferred_.Resolve(Result());
+      deferred_->Resolve(Result());
     } catch (const Napi::Error &e) {
-      deferred_.Reject(e.Value());
+      deferred_->Reject(e.Value());
     }
-	}
+  }
 
-	void OnError(const Napi::Error &e) override {
-		deferred_.Reject(e.Value());
-	}
+  void OnError(const Napi::Error &e) override {
+    deferred_->Reject(e.Value());
+  }
 
 private:
 
-	Napi::Promise::Deferred deferred_;
+  std::optional<Napi::Promise::Deferred> deferred_;
 
 };
 
