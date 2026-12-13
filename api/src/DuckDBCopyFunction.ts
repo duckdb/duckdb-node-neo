@@ -14,7 +14,10 @@ export type DuckDBCopyGlobalInitFunction = (
   globalInitInfo: DuckDBCopyFunctionGlobalInitInfo,
 ) => void;
 
-/** The chunk belongs to DuckDB and is only valid during the call. */
+/**
+ * The chunk belongs to DuckDB and throws once the call returns. Column vectors
+ * already taken from it still read their values, which are copies.
+ */
 export type DuckDBCopySinkFunction = (
   sinkInfo: DuckDBCopyFunctionSinkInfo,
   inputDataChunk: DuckDBDataChunk,

@@ -12,6 +12,11 @@ export type DuckDBScalarInitFunction = (
   initInfo: DuckDBScalarFunctionInitInfo,
 ) => void;
 
+/**
+ * The chunk and output vector belong to DuckDB and throw once the call
+ * returns. Vectors already taken from them still read their values, which are
+ * copies.
+ */
 export type DuckDBScalarMainFunction = (
   functionInfo: DuckDBScalarFunctionInfo,
   inputDataChunk: DuckDBDataChunk,
