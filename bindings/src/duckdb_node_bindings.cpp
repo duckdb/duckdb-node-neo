@@ -5489,9 +5489,12 @@ private:
     auto env = info.Env();
     auto target_vector = GetVectorFromExternal(env, info[0]);
     auto target_byte_offset = info[1].As<Napi::Number>().Uint32Value();
-    auto source_data = reinterpret_cast<uint8_t*>(info[2].As<Napi::ArrayBuffer>().Data());
+    auto source_buffer = info[2].As<Napi::ArrayBuffer>();
     auto source_byte_offset = info[3].As<Napi::Number>().Uint32Value();
     auto source_byte_count = info[4].As<Napi::Number>().Uint32Value();
+    CheckByteRangeInBounds(env, source_byte_offset, source_byte_count, source_buffer.ByteLength(),
+      "Source data range out of bounds");
+    auto source_data = reinterpret_cast<uint8_t*>(source_buffer.Data());
     auto target_data = reinterpret_cast<uint8_t*>(duckdb_vector_get_data(target_vector));
     memcpy(target_data + target_byte_offset, source_data + source_byte_offset, source_byte_count);
     return env.Undefined();
@@ -5503,10 +5506,17 @@ private:
     auto env = info.Env();
     auto target_vector = GetVectorFromExternal(env, info[0]);
     auto target_byte_offset = info[1].As<Napi::Number>().Uint32Value();
-    auto source_data = reinterpret_cast<uint8_t*>(info[2].As<Napi::ArrayBuffer>().Data());
+    auto source_buffer = info[2].As<Napi::ArrayBuffer>();
     auto source_byte_offset = info[3].As<Napi::Number>().Uint32Value();
     auto source_byte_count = info[4].As<Napi::Number>().Uint32Value();
+    CheckByteRangeInBounds(env, source_byte_offset, source_byte_count, source_buffer.ByteLength(),
+      "Source data range out of bounds");
+    auto source_data = reinterpret_cast<uint8_t*>(source_buffer.Data());
     auto target_data = reinterpret_cast<uint8_t*>(duckdb_vector_get_validity(target_vector));
+    // Null until vector_ensure_validity_writable.
+    if (!target_data) {
+      throw Napi::Error::New(env, "Vector validity is not writable; call vector_ensure_validity_writable first");
+    }
     memcpy(target_data + target_byte_offset, source_data + source_byte_offset, source_byte_count);
     return env.Undefined();
   }
