@@ -441,7 +441,6 @@ public:
       InstanceMethod("validity_set_row_invalid", &DuckDBNodeAddon::validity_set_row_invalid),
       InstanceMethod("validity_set_row_valid", &DuckDBNodeAddon::validity_set_row_valid),
 
-      InstanceMethod("get_data_from_pointer", &DuckDBNodeAddon::get_data_from_pointer),
       InstanceMethod("vector_get_string_data", &DuckDBNodeAddon::vector_get_string_data),
       InstanceMethod("copy_data_to_vector", &DuckDBNodeAddon::copy_data_to_vector),
       InstanceMethod("copy_data_to_vector_validity", &DuckDBNodeAddon::copy_data_to_vector_validity),
@@ -5458,18 +5457,6 @@ private:
 
   // DUCKDB_C_API sel_t *duckdb_selection_vector_get_data_ptr(duckdb_selection_vector sel);
   // TODO selection vector
-
-  // ADDED
-  // function get_data_from_pointer(array_buffer: ArrayBuffer, pointer_offset: number, byte_count: number): Uint8Array
-  Napi::Value get_data_from_pointer(const Napi::CallbackInfo& info) {
-    auto env = info.Env();
-    auto data = reinterpret_cast<uint8_t*>(info[0].As<Napi::ArrayBuffer>().Data());
-    auto pointer_offset = info[1].As<Napi::Number>().Uint32Value();
-    auto byte_count = info[2].As<Napi::Number>().Uint32Value();
-    auto pointer_pointer = reinterpret_cast<uint8_t**>(data + pointer_offset);
-    auto pointer = *pointer_pointer;
-    return Napi::Buffer<uint8_t>::NewOrCopy(env, pointer, byte_count);
-  }
 
   // ADDED
   // function vector_get_string_data(vector: Vector, row_index: number): Uint8Array | null
