@@ -22,7 +22,7 @@ export class DuckDBBitVector extends DuckDBVector<DuckDBBitValue> {
   // its parent: a write through either is visible to both.
   private readonly itemCache: (DuckDBBitValue | null | undefined)[];
   private readonly itemCacheDirty: boolean[];
-  constructor(
+  private constructor(
     dataView: DataView,
     validity: DuckDBValidity,
     vector: duckdb.Vector,

@@ -17,7 +17,7 @@ export class DuckDBTimeTZVector extends DuckDBVector<DuckDBTimeTZValue> {
   private readonly vector: duckdb.Vector;
   /** This vector's first row in the native vector; nonzero for a slice. */
   private readonly itemOffset: number;
-  constructor(
+  private constructor(
     items: BigUint64Array,
     validity: DuckDBValidity,
     vector: duckdb.Vector,

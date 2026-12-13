@@ -15,7 +15,7 @@ export class DuckDBEnum16Vector extends DuckDBVector<string> {
   private readonly vector: duckdb.Vector;
   /** This vector's first row in the native vector; nonzero for a slice. */
   private readonly itemOffset: number;
-  constructor(
+  private constructor(
     enumType: DuckDBEnumType,
     items: Uint16Array,
     validity: DuckDBValidity,

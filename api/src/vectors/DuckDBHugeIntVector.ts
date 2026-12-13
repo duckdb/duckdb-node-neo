@@ -17,7 +17,7 @@ export class DuckDBHugeIntVector extends DuckDBVector<bigint> {
   /** This vector's first row in the native vector; nonzero for a slice. */
   private readonly itemOffset: number;
   private readonly _itemCount: number;
-  constructor(
+  private constructor(
     dataView: DataView,
     validity: DuckDBValidity,
     vector: duckdb.Vector,

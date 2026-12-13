@@ -14,7 +14,7 @@ export class DuckDBArrayVector extends DuckDBVector<DuckDBArrayValue> {
   private readonly vector: duckdb.Vector;
   private readonly childData: DuckDBVector;
   private readonly _itemCount: number;
-  constructor(
+  private constructor(
     arrayType: DuckDBArrayType,
     validity: DuckDBValidity,
     vector: duckdb.Vector,

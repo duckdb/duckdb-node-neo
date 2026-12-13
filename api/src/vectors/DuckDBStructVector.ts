@@ -15,7 +15,7 @@ export class DuckDBStructVector extends DuckDBVector<DuckDBStructValue> {
   private readonly entryVectors: readonly DuckDBVector[];
   private readonly validity: DuckDBValidity;
   private readonly vector: duckdb.Vector;
-  constructor(
+  private constructor(
     structType: DuckDBStructType,
     itemCount: number,
     entryVectors: readonly DuckDBVector[],

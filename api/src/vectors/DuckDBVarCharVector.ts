@@ -19,7 +19,7 @@ export class DuckDBVarCharVector extends DuckDBVector<string> {
   // its parent: a write through either is visible to both.
   private readonly itemCache: (string | null | undefined)[];
   private readonly itemCacheDirty: boolean[];
-  constructor(
+  private constructor(
     dataView: DataView,
     validity: DuckDBValidity,
     vector: duckdb.Vector,

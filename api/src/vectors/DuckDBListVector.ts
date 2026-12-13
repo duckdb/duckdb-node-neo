@@ -21,7 +21,7 @@ export class DuckDBListVector extends DuckDBVector<DuckDBListValue> {
   private readonly itemOffset: number;
   private readonly _itemCount: number;
   private readonly itemCache: (DuckDBListValue | null | undefined)[];
-  constructor(
+  private constructor(
     parentList: DuckDBListVector | null,
     listType: DuckDBListType,
     entryData: BigUint64Array,

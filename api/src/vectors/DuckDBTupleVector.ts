@@ -19,7 +19,7 @@ export class DuckDBTupleVector extends DuckDBVector<DuckDBTupleValue> {
   private readonly entryVectors: readonly DuckDBVector[];
   private readonly validity: DuckDBValidity;
   private readonly vector: duckdb.Vector;
-  constructor(
+  private constructor(
     tupleType: DuckDBStructType,
     itemCount: number,
     entryVectors: readonly DuckDBVector[],
