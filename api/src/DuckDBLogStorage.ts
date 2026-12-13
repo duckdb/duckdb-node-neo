@@ -10,6 +10,7 @@ export type WriteLogEntryFunction = (
 ) => void;
 
 export class DuckDBLogStorage {
+  /** Low-level: the node-bindings `LogStorage`, read when registered. */
   readonly log_storage: duckdb.LogStorage;
 
   public constructor() {

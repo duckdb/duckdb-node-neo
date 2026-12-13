@@ -6,8 +6,10 @@ import { DuckDBVector } from './DuckDBVector';
 import { DuckDBValue } from './values';
 
 export class DuckDBDataChunk {
+  /** Low-level: the node-bindings `DataChunk`. */
   public readonly chunk: duckdb.DataChunk;
   private readonly vectors: DuckDBVector[] = [];
+  /** Low-level: wraps a node-bindings `DataChunk`. */
   constructor(chunk: duckdb.DataChunk) {
     this.chunk = chunk;
   }

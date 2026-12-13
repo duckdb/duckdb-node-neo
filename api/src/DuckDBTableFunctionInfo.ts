@@ -2,6 +2,7 @@ import duckdb from '@duckdb/node-bindings';
 
 export class DuckDBTableFunctionInfo {
   private readonly function_info: duckdb.TableFunctionInfo;
+  /** Low-level: wraps a node-bindings `TableFunctionInfo`. */
   constructor(function_info: duckdb.TableFunctionInfo) {
     this.function_info = function_info;
   }

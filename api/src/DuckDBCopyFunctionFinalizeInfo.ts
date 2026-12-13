@@ -4,7 +4,7 @@ import { DuckDBClientContext } from './DuckDBClientContext';
 export class DuckDBCopyFunctionFinalizeInfo {
   private readonly finalize_info: duckdb.CopyFunctionFinalizeInfo;
   private cachedClientContext: DuckDBClientContext | undefined;
-  /** @internal */
+  /** Low-level: wraps a node-bindings `CopyFunctionFinalizeInfo`. */
   constructor(finalize_info: duckdb.CopyFunctionFinalizeInfo) {
     this.finalize_info = finalize_info;
   }

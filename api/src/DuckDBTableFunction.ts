@@ -29,6 +29,10 @@ export type DuckDBTableMainFunction = (
 ) => void;
 
 export class DuckDBTableFunction {
+  /**
+   * Low-level: the node-bindings `TableFunction`, read when registered or
+   * set as a copy function's COPY FROM function.
+   */
   readonly table_function: duckdb.TableFunction;
 
   public constructor() {

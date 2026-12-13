@@ -7,6 +7,10 @@ export class DuckDBExtractedStatements {
   private readonly extracted_statements: duckdb.ExtractedStatements;
   private readonly statement_count: number;
   private readonly preparedStatements?: DuckDBPreparedStatementCollection;
+  /**
+   * Low-level: wraps node-bindings `ExtractedStatements` from `connection`;
+   * `statement_count` is reported as `count`.
+   */
   constructor(
     connection: duckdb.Connection,
     extracted_statements: duckdb.ExtractedStatements,

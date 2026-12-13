@@ -1510,6 +1510,45 @@ Equivalently, using `startStreamThenRead`:
 const reader = await connection.startStreamThenRead(sql);
 ```
 
+### Low-Level Bindings Access
+
+Members whose doc comments start with "Low-level" take or expose
+handles from `@duckdb/node-bindings`, the C API layer this package is
+built on. They let you mix the two, for example to call a bindings
+function the API doesn't wrap.
+
+```ts
+import duckdb from '@duckdb/node-bindings';
+import { DuckDBDataChunk, INTEGER } from '@duckdb/node-api';
+
+// API to bindings: read an object's handle.
+const chunk = DuckDBDataChunk.create([INTEGER], 3);
+duckdb.data_chunk_get_column_count(chunk.chunk); // 1
+
+// Bindings to API: wrap a handle.
+const raw = duckdb.create_data_chunk([
+  duckdb.create_logical_type(duckdb.Type.VARCHAR),
+]);
+new DuckDBDataChunk(raw).columnCount; // 1
+```
+
+What to know before using them:
+
+- A handle read from an API object still belongs to that object. Don't
+  destroy it. It's valid as long as the object is; a handle from a
+  callback is valid only during the callback.
+- An API object may cache state derived from its handle, and changing
+  the handle through the bindings can leave that state stale. For
+  example, a data chunk caches its column vectors: after changing its
+  size with `data_chunk_set_size`, wrap the chunk again, or set
+  `rowCount` through the API instead.
+- To read or write a native data chunk's vectors through the API, wrap
+  the chunk with `new DuckDBDataChunk(chunk)` and use
+  `getColumnVector`. A native vector outside a chunk can't be wrapped.
+- Bindings calls skip the API's checks and conversions. Some, such as
+  the functions that read and write a vector's raw data, don't check
+  bounds, so a wrong size can read or write outside the vector.
+
 ### Ways to run SQL
 
 ```ts

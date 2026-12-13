@@ -5,6 +5,7 @@ import { StatementType } from './enums';
 
 export class DuckDBMaterializedResult extends DuckDBResult {
   private closedCounts: { rowCount: number; chunkCount: number } | undefined;
+  /** Low-level: wraps a node-bindings `Result`. */
   constructor(result: duckdb.Result, preparedStatementType?: StatementType) {
     super(result, preparedStatementType);
   }

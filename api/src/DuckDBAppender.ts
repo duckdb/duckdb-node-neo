@@ -57,6 +57,7 @@ import {
 export class DuckDBAppender {
   public readonly connection: DuckDBConnection;
   private readonly appender: duckdb.Appender;
+  /** Low-level: wraps a node-bindings `Appender` created on `connection`. */
   constructor(connection: DuckDBConnection, appender: duckdb.Appender) {
     this.connection = connection;
     this.appender = appender;

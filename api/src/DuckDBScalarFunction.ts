@@ -24,6 +24,7 @@ export type DuckDBScalarMainFunction = (
 ) => void;
 
 export class DuckDBScalarFunction {
+  /** Low-level: the node-bindings `ScalarFunction`, read when registered. */
   readonly scalar_function: duckdb.ScalarFunction;
 
   public constructor() {

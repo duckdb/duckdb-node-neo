@@ -73,8 +73,8 @@ export class DuckDBBlobVector extends DuckDBVector<DuckDBBlobValue> {
    * Returns the raw bytes for the item at `itemIndex`, or null if the item
    * is SQL NULL. Avoids the `Buffer.from(...)` copy that `getItem` does.
    *
-   * The returned `Uint8Array` is a view over the underlying string_t
-   * backing buffer for inline payloads (≤12 bytes); for larger payloads
+   * The returned `Uint8Array` is a view into a copy of the vector's
+   * string_t data for inline payloads (≤12 bytes); for larger payloads
    * it's a fresh allocation returned by the native bindings. Treat the
    * result as read-only either way.
    */

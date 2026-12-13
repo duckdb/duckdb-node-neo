@@ -4,7 +4,7 @@ import { DuckDBClientContext } from './DuckDBClientContext';
 export class DuckDBCopyFunctionGlobalInitInfo {
   private readonly init_info: duckdb.CopyFunctionGlobalInitInfo;
   private cachedClientContext: DuckDBClientContext | undefined;
-  /** @internal */
+  /** Low-level: wraps a node-bindings `CopyFunctionGlobalInitInfo`. */
   constructor(init_info: duckdb.CopyFunctionGlobalInitInfo) {
     this.init_info = init_info;
   }

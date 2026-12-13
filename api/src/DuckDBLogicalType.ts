@@ -47,10 +47,15 @@ import {
 import { DuckDBTypeId } from './DuckDBTypeId';
 
 export class DuckDBLogicalType {
+  /** Low-level: the node-bindings `LogicalType`. */
   readonly logical_type: duckdb.LogicalType;
   protected constructor(logical_type: duckdb.LogicalType) {
     this.logical_type = logical_type;
   }
+  /**
+   * Low-level: wraps a node-bindings `LogicalType` in the subclass for its
+   * type.
+   */
   static create(logical_type: duckdb.LogicalType): DuckDBLogicalType {
     switch (duckdb.get_type_id(logical_type)) {
       case duckdb.Type.DECIMAL:

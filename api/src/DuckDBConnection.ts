@@ -23,14 +23,11 @@ import { DuckDBValue } from './values';
 export class DuckDBConnection {
   private readonly connection: duckdb.Connection;
   private readonly preparedStatements: DuckDBPreparedStatementWeakRefCollection;
-  /**
-   * Keeps the instance reachable.
-   * @internal
-   */
-  readonly instance: DuckDBInstance;
+  /** The instance this connection was opened from. */
+  public readonly instance: DuckDBInstance;
   private disconnected = false;
   private cachedClientContext: DuckDBClientContext | undefined;
-  /** @internal */
+  /** Low-level: wraps a node-bindings `Connection` opened from `instance`. */
   constructor(connection: duckdb.Connection, instance: DuckDBInstance) {
     this.connection = connection;
     this.instance = instance;
@@ -73,8 +70,8 @@ export class DuckDBConnection {
     );
     return this.cachedClientContext;
   }
-  /** @internal */
-  assertConnected() {
+  /** Throws if `disconnectSync` has been called. */
+  public assertConnected() {
     if (this.disconnected) {
       throw new Error('Connection disconnected');
     }

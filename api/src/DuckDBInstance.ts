@@ -7,7 +7,7 @@ import { DuckDBLogStorage } from './DuckDBLogStorage';
 export class DuckDBInstance {
   private readonly db: duckdb.Database;
 
-  /** @internal */
+  /** Low-level: wraps a node-bindings `Database`. */
   constructor(db: duckdb.Database) {
     this.db = db;
   }

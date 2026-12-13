@@ -2,6 +2,7 @@ import duckdb from '@duckdb/node-bindings';
 
 export class DuckDBScalarFunctionInfo {
   private readonly function_info: duckdb.ScalarFunctionInfo;
+  /** Low-level: wraps a node-bindings `ScalarFunctionInfo`. */
   constructor(function_info: duckdb.ScalarFunctionInfo) {
     this.function_info = function_info;
   }

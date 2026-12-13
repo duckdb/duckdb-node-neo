@@ -3,7 +3,7 @@ import { DuckDBVector } from './DuckDBVector';
 import { DuckDBValue } from './values';
 
 /**
- * Converts a `duckdb.Value` into a `DuckDBValue`.
+ * Low-level: converts a node-bindings `Value` into a `DuckDBValue`.
  *
  * Results normally arrive as vectors rather than values, so this is for the
  * places that hand back a value instead: table function parameters, and

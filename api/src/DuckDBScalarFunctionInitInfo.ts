@@ -4,6 +4,7 @@ import { DuckDBClientContext } from './DuckDBClientContext';
 export class DuckDBScalarFunctionInitInfo {
   private readonly init_info: duckdb.ScalarFunctionInitInfo;
   private cachedClientContext: DuckDBClientContext | undefined;
+  /** Low-level: wraps a node-bindings `ScalarFunctionInitInfo`. */
   constructor(init_info: duckdb.ScalarFunctionInitInfo) {
     this.init_info = init_info;
   }

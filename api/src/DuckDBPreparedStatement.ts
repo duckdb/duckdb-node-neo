@@ -59,6 +59,7 @@ import {
 
 export class DuckDBPreparedStatement {
   private readonly prepared_statement: duckdb.PreparedStatement;
+  /** Low-level: wraps a node-bindings `PreparedStatement`. */
   constructor(prepared_statement: duckdb.PreparedStatement) {
     this.prepared_statement = prepared_statement;
   }

@@ -19,7 +19,10 @@ export class DuckDBClientContext {
   private readonly connection: DuckDBConnection | undefined;
   private cachedFileSystem: DuckDBFileSystem | undefined;
 
-  /** @internal */
+  /**
+   * Low-level: wraps a node-bindings `ClientContext` from `connection`, if
+   * any.
+   */
   constructor(
     client_context: duckdb.ClientContext,
     connection?: DuckDBConnection,
