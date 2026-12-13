@@ -66,6 +66,9 @@ suite('vector bounds', { timeout: testTimeoutMs }, () => {
     test('copying to a validity mask that is not writable', async () => {
       await expectSurvives('null_validity_write');
     });
+    test("looking up an entry through another instance's client context after the catalog's instance closes", async () => {
+      await expectSurvives('catalog_other_instance_closed');
+    });
   });
 
   suite('source ranges', () => {

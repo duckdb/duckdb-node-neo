@@ -1237,13 +1237,13 @@ private:
   // function client_context_get_catalog(context: ClientContext, catalog_name: string): Catalog | null
   Napi::Value client_context_get_catalog(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto context = GetClientContextFromExternal(env, info[0]);
+    auto &client_context_holder = GetConnectedClientContextHolderFromExternal(env, info[0]);
     std::string catalog_name = info[1].As<Napi::String>();
-    auto catalog = duckdb_client_context_get_catalog(context, catalog_name.c_str());
+    auto catalog = duckdb_client_context_get_catalog(client_context_holder->client_context, catalog_name.c_str());
     if (!catalog) {
       return env.Null();
     }
-    return CreateExternalForCatalog(env, catalog);
+    return CreateExternalForCatalog(env, catalog, client_context_holder);
   }
 
   // DUCKDB_C_API const char *duckdb_catalog_get_type_name(duckdb_catalog catalog);
@@ -1258,8 +1258,11 @@ private:
   // function catalog_get_entry(catalog: Catalog, context: ClientContext, entry_type: CatalogEntryType, schema_name: string, entry_name: string): CatalogEntry | null
   Napi::Value catalog_get_entry(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto catalog = GetCatalogFromExternal(env, info[0]);
-    auto context = GetClientContextFromExternal(env, info[1]);
+    auto catalog_holder_ptr = GetCatalogHolderFromExternal(env, info[0]);
+    auto &client_context_holder = GetConnectedClientContextHolderFromExternal(env, info[1]);
+    CheckCatalogMatchesClientContext(env, *catalog_holder_ptr, client_context_holder);
+    auto catalog = catalog_holder_ptr->catalog;
+    auto context = client_context_holder->client_context;
     auto entry_type = GetUInt32FromNumber(env, info[2].As<Napi::Number>(), "entry_type");
     if (entry_type > DUCKDB_CATALOG_ENTRY_TYPE_DATABASE) {
       throw Napi::RangeError::New(env, "Invalid catalog entry type");

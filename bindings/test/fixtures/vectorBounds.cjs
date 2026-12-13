@@ -34,6 +34,25 @@ const scenarios = {
       'Vector validity is not writable; call vector_ensure_validity_writable first',
     );
   },
+
+  async catalog_other_instance_closed() {
+    const dbA = await duckdb.open(':memory:');
+    const connA = await duckdb.connect(dbA);
+    const dbB = await duckdb.open(':memory:');
+    const connB = await duckdb.connect(dbB);
+    await duckdb.query(connA, 'begin');
+    const catalogA = duckdb.client_context_get_catalog(duckdb.connection_get_client_context(connA), 'memory');
+    duckdb.disconnect_sync(connA);
+    duckdb.close_sync(dbA);
+    const contextB = duckdb.connection_get_client_context(connB);
+    expectThrows(
+      'lookup through another instance',
+      () => duckdb.catalog_get_entry(catalogA, contextB, duckdb.CatalogEntryType.TABLE, 'main', 't'),
+      'Instance closed',
+    );
+    duckdb.disconnect_sync(connB);
+    duckdb.close_sync(dbB);
+  },
 };
 
 const run = scenarios[scenario];

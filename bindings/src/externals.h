@@ -176,18 +176,6 @@ inline duckdb_appender GetAppenderFromExternal(Napi::Env env, Napi::Value value)
   return GetDataFromExternal<_duckdb_appender>(env, AppenderTypeTag, value, "Invalid appender argument");
 }
 
-inline void FinalizeCatalog(Napi::BasicEnv, duckdb_catalog catalog) {
-  duckdb_destroy_catalog(&catalog);
-}
-
-inline Napi::External<_duckdb_catalog> CreateExternalForCatalog(Napi::Env env, duckdb_catalog catalog) {
-  return CreateExternal<_duckdb_catalog>(env, CatalogTypeTag, catalog, FinalizeCatalog);
-}
-
-inline duckdb_catalog GetCatalogFromExternal(Napi::Env env, Napi::Value value) {
-  return GetDataFromExternal<_duckdb_catalog>(env, CatalogTypeTag, value, "Invalid catalog argument");
-}
-
 inline void FinalizeCatalogEntry(Napi::BasicEnv, duckdb_catalog_entry entry) {
   duckdb_destroy_catalog_entry(&entry);
 }
@@ -379,6 +367,67 @@ inline const std::shared_ptr<duckdb_client_context_holder> &GetConnectedClientCo
   return client_context_holder;
 }
 
+// Keeps the client context the catalog came from, and through it the database.
+struct duckdb_catalog_holder {
+  duckdb_catalog catalog;
+  std::shared_ptr<duckdb_client_context_holder> client_context_holder;
+
+  ~duckdb_catalog_holder() {
+    duckdb_destroy_catalog(&catalog);
+  }
+};
+
+inline void FinalizeCatalogHolder(Napi::BasicEnv, duckdb_catalog_holder *catalog_holder_ptr) {
+  delete catalog_holder_ptr;
+}
+
+inline Napi::External<duckdb_catalog_holder> CreateExternalForCatalog(
+  Napi::Env env,
+  duckdb_catalog catalog,
+  std::shared_ptr<duckdb_client_context_holder> client_context_holder
+) {
+  return CreateExternal<duckdb_catalog_holder>(env, CatalogTypeTag,
+    new duckdb_catalog_holder { catalog, std::move(client_context_holder) }, FinalizeCatalogHolder);
+}
+
+inline duckdb_catalog_holder *GetCatalogHolderFromExternal(Napi::Env env, Napi::Value value) {
+  return GetDataFromExternal<duckdb_catalog_holder>(env, CatalogTypeTag, value, "Invalid catalog argument");
+}
+
+inline duckdb_catalog GetCatalogFromExternal(Napi::Env env, Napi::Value value) {
+  return GetCatalogHolderFromExternal(env, value)->catalog;
+}
+
+// Null for a callback client context whose connection was not found.
+inline duckdb_database_holder *GetDatabaseHolderOfClientContext(const duckdb_client_context_holder &client_context_holder) {
+  auto &connection_holder = client_context_holder.connection_holder;
+  return connection_holder ? connection_holder->database_holder.get() : nullptr;
+}
+
+// Throws unless the catalog's database is open and is the client context's. If
+// either database is unknown, only the catalog's own client context passes.
+inline void CheckCatalogMatchesClientContext(
+  Napi::Env env,
+  const duckdb_catalog_holder &catalog_holder,
+  const std::shared_ptr<duckdb_client_context_holder> &client_context_holder
+) {
+  auto catalog_database_holder_ptr = GetDatabaseHolderOfClientContext(*catalog_holder.client_context_holder);
+  if (catalog_database_holder_ptr && catalog_database_holder_ptr->closed) {
+    throw Napi::Error::New(env, "Instance closed");
+  }
+  if (client_context_holder == catalog_holder.client_context_holder) {
+    return;
+  }
+  auto database_holder_ptr = GetDatabaseHolderOfClientContext(*client_context_holder);
+  if (!catalog_database_holder_ptr || !database_holder_ptr) {
+    throw Napi::Error::New(env,
+      "Catalog's instance is unknown; use the client context the catalog came from");
+  }
+  if (database_holder_ptr != catalog_database_holder_ptr) {
+    throw Napi::Error::New(env, "Catalog belongs to a different instance than the client context");
+  }
+}
+
 // The database a function was registered through, for finding the connection of
 // a callback client context by its connection id. Kept in each family's internal
 // extra info, which DuckDB shares with every registered copy of the function and
@@ -518,8 +567,7 @@ struct duckdb_file_handle_holder {
 
 // Null if the file system's client context has no connection.
 inline duckdb_database_holder *GetDatabaseHolderOfFileSystem(const std::shared_ptr<duckdb_file_system_holder> &file_system_holder) {
-  auto &connection_holder = file_system_holder->client_context_holder->connection_holder;
-  return connection_holder ? connection_holder->database_holder.get() : nullptr;
+  return GetDatabaseHolderOfClientContext(*file_system_holder->client_context_holder);
 }
 
 inline void DestroyFileHandleOfHolder(duckdb_file_handle_holder *file_handle_holder_ptr) {
