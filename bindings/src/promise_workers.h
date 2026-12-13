@@ -332,26 +332,66 @@ private:
 
 };
 
-class ExecutePreparedWorker : public PromiseWorker {
+// A worker that executes a prepared statement on the thread pool. Counted as in
+// flight on the statement, which defers an explicit destroy and makes binds
+// throw until it is done. Constructed and destroyed on the JS thread.
+class PreparedStatementWorker : public PromiseWorker {
+
+public:
+
+  PreparedStatementWorker(Napi::Env env, Napi::Value preparedStatementValue)
+    : PromiseWorker(env),
+    prepared_statement_(GetPreparedStatementFromExternal(env, preparedStatementValue)),
+    preparedStatementValueRef_(MakeValueRef(preparedStatementValue))
+  {
+    if (prepared_statement_) {
+      counted_holder_ptr_ = GetPreparedStatementHolderFromExternal(env, preparedStatementValue);
+      counted_holder_ptr_->in_flight++;
+    }
+  }
+
+  ~PreparedStatementWorker() {
+    ReleaseInFlight();
+  }
+
+protected:
+
+  // Released before the promise settles, so a bind in its reactions succeeds.
+  void OnOK() override {
+    ReleaseInFlight();
+    PromiseWorker::OnOK();
+  }
+
+  void OnError(const Napi::Error &e) override {
+    ReleaseInFlight();
+    PromiseWorker::OnError(e);
+  }
+
+  // Null if the prepared statement was already destroyed.
+  duckdb_prepared_statement prepared_statement_;
+
+private:
+
+  void ReleaseInFlight() {
+    if (counted_holder_ptr_) {
+      ReleasePreparedStatementInFlight(counted_holder_ptr_);
+      counted_holder_ptr_ = nullptr;
+    }
+  }
+
+  Napi::Reference<Napi::Value> preparedStatementValueRef_;
+  // Set while this worker is counted in the holder's in_flight.
+  duckdb_prepared_statement_holder *counted_holder_ptr_ = nullptr;
+
+};
+
+class ExecutePreparedWorker : public PreparedStatementWorker {
 
 public:
 
   ExecutePreparedWorker(Napi::Env env, Napi::Value preparedStatementValue)
-    : PromiseWorker(env),
-    prepared_statement_holder_ptr_(GetPreparedStatementHolderFromExternal(env, preparedStatementValue)),
-    prepared_statement_(GetPreparedStatementFromExternal(env, preparedStatementValue)),
-    preparedStatementValueRef_(MakeValueRef(preparedStatementValue))
+    : PreparedStatementWorker(env, preparedStatementValue)
   {
-    // Defers an explicit destroy until this worker is done.
-    if (prepared_statement_) {
-      prepared_statement_holder_ptr_->in_flight++;
-    }
-  }
-
-  ~ExecutePreparedWorker() {
-    if (prepared_statement_) {
-      ReleasePreparedStatementInFlight(prepared_statement_holder_ptr_);
-    }
   }
 
 protected:
@@ -379,34 +419,17 @@ protected:
 
 private:
 
-  duckdb_prepared_statement_holder *prepared_statement_holder_ptr_;
-  // Null if the prepared statement was already destroyed.
-  duckdb_prepared_statement prepared_statement_;
-  Napi::Reference<Napi::Value> preparedStatementValueRef_;
   duckdb_result *result_ptr_ = nullptr;
 
 };
 
-class ExecutePreparedStreamingWorker : public PromiseWorker {
+class ExecutePreparedStreamingWorker : public PreparedStatementWorker {
 
 public:
 
   ExecutePreparedStreamingWorker(Napi::Env env, Napi::Value preparedStatementValue)
-    : PromiseWorker(env),
-    prepared_statement_holder_ptr_(GetPreparedStatementHolderFromExternal(env, preparedStatementValue)),
-    prepared_statement_(GetPreparedStatementFromExternal(env, preparedStatementValue)),
-    preparedStatementValueRef_(MakeValueRef(preparedStatementValue))
+    : PreparedStatementWorker(env, preparedStatementValue)
   {
-    // Defers an explicit destroy until this worker is done.
-    if (prepared_statement_) {
-      prepared_statement_holder_ptr_->in_flight++;
-    }
-  }
-
-  ~ExecutePreparedStreamingWorker() {
-    if (prepared_statement_) {
-      ReleasePreparedStatementInFlight(prepared_statement_holder_ptr_);
-    }
   }
 
 protected:
@@ -434,11 +457,7 @@ protected:
 
 private:
 
-  duckdb_prepared_statement_holder *prepared_statement_holder_ptr_;
-  // Null if the prepared statement was already destroyed.
-  duckdb_prepared_statement prepared_statement_;
-  Napi::Reference<Napi::Value> preparedStatementValueRef_;
-  duckdb_result *result_ptr_;
+  duckdb_result *result_ptr_ = nullptr;
 
 };
 

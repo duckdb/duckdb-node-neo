@@ -2889,7 +2889,7 @@ private:
   // function clear_bindings(prepared_statement: PreparedStatement): void
   Napi::Value clear_bindings(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto prepared_statement = GetPreparedStatementFromExternal(env, info[0]);
+    auto prepared_statement = GetPreparedStatementToBindFromExternal(env, info[0]);
     if (duckdb_clear_bindings(prepared_statement)) {
       throw Napi::Error::New(env, "Failed to clear bindings");
     }
@@ -2961,7 +2961,7 @@ private:
   // function bind_value(prepared_statement: PreparedStatement, index: number, value: Value): void
   Napi::Value bind_value(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto prepared_statement = GetPreparedStatementFromExternal(env, info[0]);
+    auto prepared_statement = GetPreparedStatementToBindFromExternal(env, info[0]);
     auto index = info[1].As<Napi::Number>().Uint32Value();
     auto value = GetValueFromExternal(env, info[2]);
     if (duckdb_bind_value(prepared_statement, index, value)) {
@@ -2987,7 +2987,7 @@ private:
   // function bind_boolean(prepared_statement: PreparedStatement, index: number, bool: boolean): void
   Napi::Value bind_boolean(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto prepared_statement = GetPreparedStatementFromExternal(env, info[0]);
+    auto prepared_statement = GetPreparedStatementToBindFromExternal(env, info[0]);
     auto index = info[1].As<Napi::Number>().Uint32Value();
     auto value = info[2].As<Napi::Boolean>();
     if (duckdb_bind_boolean(prepared_statement, index, value)) {
@@ -3000,7 +3000,7 @@ private:
   // function bind_int8(prepared_statement: PreparedStatement, index: number, int8: number): void
   Napi::Value bind_int8(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto prepared_statement = GetPreparedStatementFromExternal(env, info[0]);
+    auto prepared_statement = GetPreparedStatementToBindFromExternal(env, info[0]);
     auto index = info[1].As<Napi::Number>().Uint32Value();
     auto value = GetInt8FromNumber(env, info[2].As<Napi::Number>());
     if (duckdb_bind_int8(prepared_statement, index, value)) {
@@ -3013,7 +3013,7 @@ private:
   // function bind_int16(prepared_statement: PreparedStatement, index: number, int16: number): void
   Napi::Value bind_int16(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto prepared_statement = GetPreparedStatementFromExternal(env, info[0]);
+    auto prepared_statement = GetPreparedStatementToBindFromExternal(env, info[0]);
     auto index = info[1].As<Napi::Number>().Uint32Value();
     auto value = GetInt16FromNumber(env, info[2].As<Napi::Number>());
     if (duckdb_bind_int16(prepared_statement, index, value)) {
@@ -3026,7 +3026,7 @@ private:
   // function bind_int32(prepared_statement: PreparedStatement, index: number, int32: number): void
   Napi::Value bind_int32(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto prepared_statement = GetPreparedStatementFromExternal(env, info[0]);
+    auto prepared_statement = GetPreparedStatementToBindFromExternal(env, info[0]);
     auto index = info[1].As<Napi::Number>().Uint32Value();
     auto value = GetInt32FromNumber(env, info[2].As<Napi::Number>());
     if (duckdb_bind_int32(prepared_statement, index, value)) {
@@ -3039,7 +3039,7 @@ private:
   // function bind_int64(prepared_statement: PreparedStatement, index: number, int64: bigint): void
   Napi::Value bind_int64(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto prepared_statement = GetPreparedStatementFromExternal(env, info[0]);
+    auto prepared_statement = GetPreparedStatementToBindFromExternal(env, info[0]);
     auto index = info[1].As<Napi::Number>().Uint32Value();
     bool lossless;
     auto value = info[2].As<Napi::BigInt>().Int64Value(&lossless);
@@ -3056,7 +3056,7 @@ private:
   // function bind_hugeint(prepared_statement: PreparedStatement, index: number, hugeint: bigint): void
   Napi::Value bind_hugeint(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto prepared_statement = GetPreparedStatementFromExternal(env, info[0]);
+    auto prepared_statement = GetPreparedStatementToBindFromExternal(env, info[0]);
     auto index = info[1].As<Napi::Number>().Uint32Value();
     auto value = GetHugeIntFromBigInt(env, info[2].As<Napi::BigInt>());
     if (duckdb_bind_hugeint(prepared_statement, index, value)) {
@@ -3069,7 +3069,7 @@ private:
   // function bind_uhugeint(prepared_statement: PreparedStatement, index: number, uhugeint: bigint): void
   Napi::Value bind_uhugeint(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto prepared_statement = GetPreparedStatementFromExternal(env, info[0]);
+    auto prepared_statement = GetPreparedStatementToBindFromExternal(env, info[0]);
     auto index = info[1].As<Napi::Number>().Uint32Value();
     auto value = GetUHugeIntFromBigInt(env, info[2].As<Napi::BigInt>());
     if (duckdb_bind_uhugeint(prepared_statement, index, value)) {
@@ -3082,7 +3082,7 @@ private:
   // function bind_decimal(prepared_statement: PreparedStatement, index: number, decimal: Decimal): void
   Napi::Value bind_decimal(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto prepared_statement = GetPreparedStatementFromExternal(env, info[0]);
+    auto prepared_statement = GetPreparedStatementToBindFromExternal(env, info[0]);
     auto index = info[1].As<Napi::Number>().Uint32Value();
     auto value = GetDecimalFromObject(env, info[2].As<Napi::Object>());
     if (duckdb_bind_decimal(prepared_statement, index, value)) {
@@ -3095,7 +3095,7 @@ private:
   // function bind_uint8(prepared_statement: PreparedStatement, index: number, uint8: number): void
   Napi::Value bind_uint8(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto prepared_statement = GetPreparedStatementFromExternal(env, info[0]);
+    auto prepared_statement = GetPreparedStatementToBindFromExternal(env, info[0]);
     auto index = info[1].As<Napi::Number>().Uint32Value();
     auto value = GetUInt8FromNumber(env, info[2].As<Napi::Number>());
     if (duckdb_bind_uint8(prepared_statement, index, value)) {
@@ -3108,7 +3108,7 @@ private:
   // function bind_uint16(prepared_statement: PreparedStatement, index: number, uint16: number): void
   Napi::Value bind_uint16(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto prepared_statement = GetPreparedStatementFromExternal(env, info[0]);
+    auto prepared_statement = GetPreparedStatementToBindFromExternal(env, info[0]);
     auto index = info[1].As<Napi::Number>().Uint32Value();
     auto value = GetUInt16FromNumber(env, info[2].As<Napi::Number>());
     if (duckdb_bind_uint16(prepared_statement, index, value)) {
@@ -3121,7 +3121,7 @@ private:
   // function bind_uint32(prepared_statement: PreparedStatement, index: number, uint32: number): void
   Napi::Value bind_uint32(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto prepared_statement = GetPreparedStatementFromExternal(env, info[0]);
+    auto prepared_statement = GetPreparedStatementToBindFromExternal(env, info[0]);
     auto index = info[1].As<Napi::Number>().Uint32Value();
     auto value = GetUInt32FromNumber(env, info[2].As<Napi::Number>());
     if (duckdb_bind_uint32(prepared_statement, index, value)) {
@@ -3134,7 +3134,7 @@ private:
   // function bind_uint64(prepared_statement: PreparedStatement, index: number, uint64: bigint): void
   Napi::Value bind_uint64(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto prepared_statement = GetPreparedStatementFromExternal(env, info[0]);
+    auto prepared_statement = GetPreparedStatementToBindFromExternal(env, info[0]);
     auto index = info[1].As<Napi::Number>().Uint32Value();
     bool lossless;
     auto value = info[2].As<Napi::BigInt>().Uint64Value(&lossless);
@@ -3151,7 +3151,7 @@ private:
   // function bind_float(prepared_statement: PreparedStatement, index: number, float: number): void
   Napi::Value bind_float(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto prepared_statement = GetPreparedStatementFromExternal(env, info[0]);
+    auto prepared_statement = GetPreparedStatementToBindFromExternal(env, info[0]);
     auto index = info[1].As<Napi::Number>().Uint32Value();
     auto value = info[2].As<Napi::Number>().FloatValue();
     if (duckdb_bind_float(prepared_statement, index, value)) {
@@ -3164,7 +3164,7 @@ private:
   // function bind_double(prepared_statement: PreparedStatement, index: number, double: number): void
   Napi::Value bind_double(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto prepared_statement = GetPreparedStatementFromExternal(env, info[0]);
+    auto prepared_statement = GetPreparedStatementToBindFromExternal(env, info[0]);
     auto index = info[1].As<Napi::Number>().Uint32Value();
     auto value = info[2].As<Napi::Number>().DoubleValue();
     if (duckdb_bind_double(prepared_statement, index, value)) {
@@ -3177,7 +3177,7 @@ private:
   // function bind_date(prepared_statement: PreparedStatement, index: number, date: Date_): void
   Napi::Value bind_date(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto prepared_statement = GetPreparedStatementFromExternal(env, info[0]);
+    auto prepared_statement = GetPreparedStatementToBindFromExternal(env, info[0]);
     auto index = info[1].As<Napi::Number>().Uint32Value();
     auto value = GetDateFromObject(env, info[2].As<Napi::Object>());
     if (duckdb_bind_date(prepared_statement, index, value)) {
@@ -3190,7 +3190,7 @@ private:
   // function bind_time(prepared_statement: PreparedStatement, index: number, time: Time): void
   Napi::Value bind_time(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto prepared_statement = GetPreparedStatementFromExternal(env, info[0]);
+    auto prepared_statement = GetPreparedStatementToBindFromExternal(env, info[0]);
     auto index = info[1].As<Napi::Number>().Uint32Value();
     auto value = GetTimeFromObject(env, info[2].As<Napi::Object>());
     if (duckdb_bind_time(prepared_statement, index, value)) {
@@ -3203,7 +3203,7 @@ private:
   // function bind_timestamp(prepared_statement: PreparedStatement, index: number, timestamp: Timestamp): void
   Napi::Value bind_timestamp(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto prepared_statement = GetPreparedStatementFromExternal(env, info[0]);
+    auto prepared_statement = GetPreparedStatementToBindFromExternal(env, info[0]);
     auto index = info[1].As<Napi::Number>().Uint32Value();
     auto value = GetTimestampFromObject(env, info[2].As<Napi::Object>());
     if (duckdb_bind_timestamp(prepared_statement, index, value)) {
@@ -3216,7 +3216,7 @@ private:
   // function bind_timestamp_tz(prepared_statement: PreparedStatement, index: number, timestamp: Timestamp): void
   Napi::Value bind_timestamp_tz(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto prepared_statement = GetPreparedStatementFromExternal(env, info[0]);
+    auto prepared_statement = GetPreparedStatementToBindFromExternal(env, info[0]);
     auto index = info[1].As<Napi::Number>().Uint32Value();
     auto value = GetTimestampFromObject(env, info[2].As<Napi::Object>());
     if (duckdb_bind_timestamp_tz(prepared_statement, index, value)) {
@@ -3229,7 +3229,7 @@ private:
   // function bind_interval(prepared_statement: PreparedStatement, index: number, interval: Interval): void
   Napi::Value bind_interval(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto prepared_statement = GetPreparedStatementFromExternal(env, info[0]);
+    auto prepared_statement = GetPreparedStatementToBindFromExternal(env, info[0]);
     auto index = info[1].As<Napi::Number>().Uint32Value();
     auto value = GetIntervalFromObject(env, info[2].As<Napi::Object>());
     if (duckdb_bind_interval(prepared_statement, index, value)) {
@@ -3242,7 +3242,7 @@ private:
   // function bind_varchar(prepared_statement: PreparedStatement, index: number, varchar: string): void
   Napi::Value bind_varchar(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto prepared_statement = GetPreparedStatementFromExternal(env, info[0]);
+    auto prepared_statement = GetPreparedStatementToBindFromExternal(env, info[0]);
     auto index = info[1].As<Napi::Number>().Uint32Value();
     std::string value = info[2].As<Napi::String>();
     if (duckdb_bind_varchar_length(prepared_statement, index, value.c_str(), value.size())) {
@@ -3258,7 +3258,7 @@ private:
   // function bind_blob(prepared_statement: PreparedStatement, index: number, data: Uint8Array): void
   Napi::Value bind_blob(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto prepared_statement = GetPreparedStatementFromExternal(env, info[0]);
+    auto prepared_statement = GetPreparedStatementToBindFromExternal(env, info[0]);
     auto index = info[1].As<Napi::Number>().Uint32Value();
     auto array = info[2].As<Napi::Uint8Array>();
     auto data = reinterpret_cast<void*>(array.Data());
@@ -3273,7 +3273,7 @@ private:
   // function bind_null(prepared_statement: PreparedStatement, index: number): void
   Napi::Value bind_null(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto prepared_statement = GetPreparedStatementFromExternal(env, info[0]);
+    auto prepared_statement = GetPreparedStatementToBindFromExternal(env, info[0]);
     auto index = info[1].As<Napi::Number>().Uint32Value();
     if (duckdb_bind_null(prepared_statement, index)) {
       ThrowBindError(env, prepared_statement, "null");
