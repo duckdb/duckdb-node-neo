@@ -54,6 +54,18 @@ suite('callback lifetime', () => {
   test('copy function bind, global init, sink and finalize info throw after their callback', async () => {
     await expectSurvives('copy_infos');
   }, testTimeoutMs);
+  test('a scalar function input chunk, its vectors and the output vector throw after the callback', async () => {
+    await expectSurvives('scalar_chunk');
+  }, testTimeoutMs);
+  test('a table function output chunk and its vectors, including child vectors, throw after the callback', async () => {
+    await expectSurvives('table_chunk');
+  }, testTimeoutMs);
+  test('a copy function sink chunk and its vectors throw after the callback', async () => {
+    await expectSurvives('copy_sink_chunk');
+  }, testTimeoutMs);
+  test('chunks and vectors created during a callback keep working after it', async () => {
+    await expectSurvives('created_in_callback');
+  }, testTimeoutMs);
   test('info throws after a callback that threw', async () => {
     await expectSurvives('thrown_callback_infos');
   }, testTimeoutMs);

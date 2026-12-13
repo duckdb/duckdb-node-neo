@@ -1,5 +1,5 @@
-// Keeps the info objects passed to function callbacks past the callback, then
-// uses them. Without the guards these read freed memory, which can crash the
+// Keeps the info objects, data chunks and vectors passed to function callbacks
+// past the callback, then uses them. Without the guards these read freed memory, which can crash the
 // process.
 //
 // Run as: node --expose-gc callbackLifetime.cjs <scenario>, with the bindings
@@ -46,6 +46,8 @@ function expectEqual(label, actual, expected) {
 }
 
 const infoEnded = 'Callback info used after its callback returned';
+const chunkEnded = 'Data chunk used after its callback returned';
+const vectorEnded = 'Vector used after its callback returned';
 
 // Each kept entry has a label and the calls to try on its object once the
 // callback has returned.
@@ -64,6 +66,27 @@ function expectLabels(kept, labels) {
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'duckdb-callback-lifetime-'));
 
 const bigint = duckdb.create_logical_type(duckdb.Type.BIGINT);
+const bigintList = duckdb.create_list_type(bigint);
+const bigintStruct = duckdb.create_struct_type([bigint], ['x']);
+const bigintArray = duckdb.create_array_type(bigint, 2);
+
+function chunkCalls(chunk) {
+  return {
+    size: () => duckdb.data_chunk_get_size(chunk),
+    set_size: () => duckdb.data_chunk_set_size(chunk, 0),
+    column_count: () => duckdb.data_chunk_get_column_count(chunk),
+    vector: () => duckdb.data_chunk_get_vector(chunk, 0),
+  };
+}
+
+function vectorCalls(vector) {
+  return {
+    data: () => duckdb.vector_get_data(vector, 8),
+    validity: () => duckdb.vector_get_validity(vector, 8),
+    column_type: () => duckdb.vector_get_column_type(vector),
+    copy_data: () => duckdb.copy_data_to_vector(vector, 0, new ArrayBuffer(8), 0, 8),
+  };
+}
 
 function fillOutput(input, output) {
   const n = duckdb.data_chunk_get_size(input);
@@ -269,6 +292,133 @@ const scenarios = {
     expectLabels(kept, 'copy bind,copy global init,copy sink,copy finalize');
     await collect();
     expectAllThrow(kept, infoEnded);
+  },
+
+  async scalar_chunk() {
+    const kept = [];
+    await withConnection(async (connection) => {
+      registerScalar(connection, 'keep_chunk', {
+        main: (_info, input, output) => {
+          const vector = duckdb.data_chunk_get_vector(input, 0);
+          kept.push({ label: 'scalar input chunk', calls: chunkCalls(input) });
+          kept.push({ label: 'scalar input vector', calls: vectorCalls(vector) });
+          kept.push({ label: 'scalar output vector', calls: vectorCalls(output) });
+          fillOutput(input, output);
+        },
+      });
+      await duckdb.query(connection, 'select keep_chunk(1)');
+    });
+    expectLabels(kept, 'scalar input chunk,scalar input vector,scalar output vector');
+    await collect();
+    for (const entry of kept) {
+      expectAllThrow([entry], entry.label.endsWith('chunk') ? chunkEnded : vectorEnded);
+    }
+  },
+
+  async table_chunk() {
+    const kept = [];
+    await withConnection(async (connection) => {
+      let done = false;
+      registerTable(connection, 'keep_chunk', {
+        bind: (info) => {
+          duckdb.bind_add_result_column(info, 'l', bigintList);
+          duckdb.bind_add_result_column(info, 's', bigintStruct);
+          duckdb.bind_add_result_column(info, 'a', bigintArray);
+        },
+        main: (_info, output) => {
+          if (done) {
+            duckdb.data_chunk_set_size(output, 0);
+            return;
+          }
+          done = true;
+          const list = duckdb.data_chunk_get_vector(output, 0);
+          const struct = duckdb.data_chunk_get_vector(output, 1);
+          const array = duckdb.data_chunk_get_vector(output, 2);
+          kept.push({ label: 'table output chunk', calls: chunkCalls(output) });
+          kept.push({ label: 'table list vector', calls: {
+            ...vectorCalls(list),
+            child: () => duckdb.list_vector_get_child(list),
+            size: () => duckdb.list_vector_get_size(list),
+            set_size: () => duckdb.list_vector_set_size(list, 0),
+          } });
+          kept.push({ label: 'table list child vector', calls: vectorCalls(duckdb.list_vector_get_child(list)) });
+          kept.push({ label: 'table struct vector', calls: {
+            child: () => duckdb.struct_vector_get_child(struct, 0),
+          } });
+          kept.push({ label: 'table struct child vector', calls: vectorCalls(duckdb.struct_vector_get_child(struct, 0)) });
+          kept.push({ label: 'table array child vector', calls: vectorCalls(duckdb.array_vector_get_child(array)) });
+          duckdb.vector_ensure_validity_writable(list);
+          duckdb.vector_ensure_validity_writable(struct);
+          duckdb.vector_ensure_validity_writable(array);
+          for (const vector of [list, struct, array]) {
+            const validity = duckdb.vector_get_validity(vector, 8);
+            validity.fill(0);
+            duckdb.copy_data_to_vector_validity(vector, 0, validity.buffer, validity.byteOffset, 8);
+          }
+          duckdb.data_chunk_set_size(output, 1);
+        },
+      });
+      await duckdb.query(connection, 'select * from keep_chunk()');
+    });
+    expectLabels(kept, [
+      'table output chunk',
+      'table list vector',
+      'table list child vector',
+      'table struct vector',
+      'table struct child vector',
+      'table array child vector',
+    ].join());
+    await collect();
+    for (const entry of kept) {
+      expectAllThrow([entry], entry.label.endsWith('chunk') ? chunkEnded : vectorEnded);
+    }
+  },
+
+  async copy_sink_chunk() {
+    const kept = [];
+    await withConnection(async (connection) => {
+      registerCopy(connection, 'keep_chunk', {
+        sink: (_info, chunk) => {
+          kept.push({ label: 'copy sink chunk', calls: chunkCalls(chunk) });
+          kept.push({ label: 'copy sink vector', calls: vectorCalls(duckdb.data_chunk_get_vector(chunk, 0)) });
+        },
+      });
+      const target = path.join(dir, 'copied.keep_chunk');
+      await duckdb.query(connection, `copy (select 1::bigint as i) to '${target}' (format keep_chunk)`);
+    });
+    expectLabels(kept, 'copy sink chunk,copy sink vector');
+    await collect();
+    for (const entry of kept) {
+      expectAllThrow([entry], entry.label.endsWith('chunk') ? chunkEnded : vectorEnded);
+    }
+  },
+
+  // Chunks and vectors created during a callback belong to the caller, and keep
+  // working after it returns. So do buffers read from callback vectors, which
+  // are copies.
+  async created_in_callback() {
+    let created;
+    await withConnection(async (connection) => {
+      registerScalar(connection, 'create_in_callback', {
+        main: (_info, input, output) => {
+          const chunk = duckdb.create_data_chunk([bigint, bigintList]);
+          const vector = duckdb.create_vector(bigintStruct, 4);
+          const data = duckdb.vector_get_data(duckdb.data_chunk_get_vector(input, 0), 8);
+          created = { chunk, vector, data };
+          fillOutput(input, output);
+        },
+      });
+      await duckdb.query(connection, 'select create_in_callback(7)');
+    });
+    await collect();
+    const { chunk, vector, data } = created;
+    duckdb.data_chunk_set_size(chunk, 1);
+    expectEqual('chunk size', duckdb.data_chunk_get_size(chunk), 1);
+    const list = duckdb.data_chunk_get_vector(chunk, 1);
+    duckdb.list_vector_set_size(list, 0);
+    duckdb.vector_get_data(duckdb.list_vector_get_child(list), 8);
+    duckdb.vector_get_data(duckdb.struct_vector_get_child(vector, 0), 8);
+    expectEqual('kept data', new BigInt64Array(data.buffer, data.byteOffset, 1)[0], 7n);
   },
 
   // The scope also ends when the callback throws.

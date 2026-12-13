@@ -135,7 +135,7 @@ struct TableFunctionMainCallbackTraits {
       env.Undefined(),
       {
         CreateExternalForTableFunctionInfo(env, payload.info, callback_scope),
-        CreateExternalForDataChunkWithoutFinalizer(env, payload.output)
+        CreateExternalForCallbackDataChunk(env, payload.output, callback_scope)
       }
     );
   }

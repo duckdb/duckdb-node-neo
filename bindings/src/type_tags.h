@@ -23,6 +23,16 @@ inline constexpr napi_type_tag AppenderTypeTag = {
   0x32E0AB3B83F74A89, 0xB785905D92D54996
 };
 
+// A data chunk or vector passed to a callback, or a vector taken from one. These
+// have their own tags, so other data chunks and vectors keep a single tag check.
+inline constexpr napi_type_tag CallbackDataChunkTypeTag = {
+  0x26EC4EA82C4847D1, 0x892460EA7D9E6817
+};
+
+inline constexpr napi_type_tag CallbackVectorTypeTag = {
+  0x84E73BA7C0224212, 0xA1FFE14EC9A19973
+};
+
 inline constexpr napi_type_tag CatalogTypeTag = {
   0x7BAD224162BA408A, 0x910E8E34085DBE4A
 };

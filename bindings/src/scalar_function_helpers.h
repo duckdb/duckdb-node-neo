@@ -111,8 +111,8 @@ struct ScalarFunctionMainCallbackTraits {
       env.Undefined(),
       {
         CreateExternalForScalarFunctionInfo(env, payload.info, callback_scope),
-        CreateExternalForDataChunkWithoutFinalizer(env, payload.input),
-        CreateExternalForVectorWithoutFinalizer(env, payload.output)
+        CreateExternalForCallbackDataChunk(env, payload.input, callback_scope),
+        CreateExternalForCallbackVector(env, payload.output, callback_scope.scope)
       }
     );
   }
