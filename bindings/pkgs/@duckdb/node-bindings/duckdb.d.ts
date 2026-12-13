@@ -301,8 +301,7 @@ export interface CatalogEntry {
  * is disconnected. For a context from a function callback, that is the connection
  * running the query, except if the function was registered through more than one
  * database, or the query runs through another database handle for the same
- * instance. Such a context is unchecked, as is one from a copy function callback;
- * use it only during the callback.
+ * instance. Such a context is unchecked; use it only during the callback.
  */
 export interface ClientContext {
   __duckdb_type: 'duckdb_client_context';

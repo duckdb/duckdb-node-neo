@@ -158,7 +158,8 @@ struct CopyFunctionInternalExtraInfo {
   DuckDBThreadCallback<CopyFunctionSinkCallbackTraits> sink_callback;
   DuckDBThreadCallback<CopyFunctionFinalizeCallbackTraits> finalize_callback;
   std::shared_ptr<ManagedObjectReference> user_extra_info_ref;
-  // TODO(#384): record the database here, as the scalar and table families do.
+  // Recorded by register_copy_function.
+  std::shared_ptr<duckdb_function_database_record> database_record = std::make_shared<duckdb_function_database_record>();
 
   explicit CopyFunctionInternalExtraInfo(const std::shared_ptr<NapiRefReaper> &env_state)
     : bind_callback(env_state), global_init_callback(env_state), sink_callback(env_state), finalize_callback(env_state) {}
@@ -193,6 +194,8 @@ inline void DeleteCopyFunctionInternalExtraInfo(CopyFunctionInternalExtraInfo *i
 struct CopyFunctionHolder {
   duckdb_copy_function copy_function;
   CopyFunctionInternalExtraInfo *internal_extra_info;
+  // The last COPY FROM table function's record, which registering records into.
+  std::shared_ptr<duckdb_function_database_record> copy_from_database_record;
 
   CopyFunctionHolder(duckdb_copy_function copy_function_in): copy_function(copy_function_in), internal_extra_info(nullptr) {}
 

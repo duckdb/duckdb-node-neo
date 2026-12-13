@@ -225,7 +225,7 @@ inline Napi::External<std::shared_ptr<duckdb_client_context_holder>> CreateExter
   const InternalExtraInfo *internal_extra_info
 ) {
   return CreateExternalForClientContext(env, client_context,
-    internal_extra_info ? internal_extra_info->database_record.FindConnectionHolder(client_context) : nullptr);
+    internal_extra_info ? internal_extra_info->database_record->FindConnectionHolder(client_context) : nullptr);
 }
 
 inline Napi::External<std::shared_ptr<duckdb_connection_holder>> CreateExternalForConnection(

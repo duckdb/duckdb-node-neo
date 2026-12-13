@@ -58,6 +58,12 @@ suite('lifetime guards', () => {
   test('a callback client context throws once the connection running the query disconnects', async () => {
     await expectSurvives('callback_contexts_disconnected');
   }, testTimeoutMs);
+  test('a copy callback client context throws once the connection running the query disconnects', async () => {
+    await expectSurvives('copy_contexts_disconnected');
+  }, testTimeoutMs);
+  test('file handles opened through copy callback client contexts are closed with their database', async () => {
+    await expectSurvives('copy_file_handles_closed');
+  }, testTimeoutMs);
   test('a file system from a callback client context throws once its database closes', async () => {
     await expectSurvives('callback_file_system_closed');
   }, testTimeoutMs);

@@ -1560,10 +1560,16 @@ private:
   // function register_copy_function(connection: Connection, copy_function: CopyFunction): void
   Napi::Value register_copy_function(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto connection = GetConnectionFromExternal(env, info[0]);
-    auto copy_function = GetCopyFunctionFromExternal(env, info[1]);
-    if (duckdb_register_copy_function(connection, copy_function)) {
+    auto &connection_holder = GetConnectionHolderFromExternal(env, info[0]);
+    auto holder = GetLiveCopyFunctionHolderFromExternal(env, info[1]);
+    if (duckdb_register_copy_function(connection_holder->connection, holder->copy_function)) {
       throw Napi::Error::New(env, "Failed to register copy function");
+    }
+    if (holder->internal_extra_info) {
+      holder->internal_extra_info->database_record->Record(connection_holder->database_holder);
+    }
+    if (holder->copy_from_database_record) {
+      holder->copy_from_database_record->Record(connection_holder->database_holder);
     }
     return env.Undefined();
   }
@@ -1623,7 +1629,7 @@ private:
     if (!client_context) {
       throw Napi::Error::New(env, "Failed to get client context");
     }
-    return CreateExternalForClientContext(env, client_context);
+    return CreateExternalForCallbackClientContext(env, client_context, GetCopyFunctionInternalExtraInfoFromBindInfo(bind_info));
   }
 
   // DUCKDB_C_API idx_t duckdb_copy_function_bind_get_column_count(duckdb_copy_function_bind_info info);
@@ -1715,7 +1721,7 @@ private:
     if (!client_context) {
       throw Napi::Error::New(env, "Failed to get client context");
     }
-    return CreateExternalForClientContext(env, client_context);
+    return CreateExternalForCallbackClientContext(env, client_context, GetCopyFunctionInternalExtraInfoFromGlobalInitInfo(init_info));
   }
 
   // DUCKDB_C_API void *duckdb_copy_function_global_init_get_bind_data(duckdb_copy_function_global_init_info info);
@@ -1797,7 +1803,7 @@ private:
     if (!client_context) {
       throw Napi::Error::New(env, "Failed to get client context");
     }
-    return CreateExternalForClientContext(env, client_context);
+    return CreateExternalForCallbackClientContext(env, client_context, GetCopyFunctionInternalExtraInfoFromSinkInfo(sink_info));
   }
 
   // DUCKDB_C_API void *duckdb_copy_function_sink_get_bind_data(duckdb_copy_function_sink_info info);
@@ -1867,7 +1873,7 @@ private:
     if (!client_context) {
       throw Napi::Error::New(env, "Failed to get client context");
     }
-    return CreateExternalForClientContext(env, client_context);
+    return CreateExternalForCallbackClientContext(env, client_context, GetCopyFunctionInternalExtraInfoFromFinalizeInfo(finalize_info));
   }
 
   // DUCKDB_C_API void *duckdb_copy_function_finalize_get_bind_data(duckdb_copy_function_finalize_info info);
@@ -1898,9 +1904,12 @@ private:
   // function copy_function_set_copy_from_function(copy_function: CopyFunction, table_function: TableFunction): void
   Napi::Value copy_function_set_copy_from_function(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto copy_function = GetCopyFunctionFromExternal(env, info[0]);
-    auto table_function = GetTableFunctionFromExternal(env, info[1]);
-    duckdb_copy_function_set_copy_from_function(copy_function, table_function);
+    auto holder = GetLiveCopyFunctionHolderFromExternal(env, info[0]);
+    auto table_function_holder = GetLiveTableFunctionHolderFromExternal(env, info[1]);
+    duckdb_copy_function_set_copy_from_function(holder->copy_function, table_function_holder->table_function);
+    if (table_function_holder->internal_extra_info) {
+      holder->copy_from_database_record = table_function_holder->internal_extra_info->database_record;
+    }
     return env.Undefined();
   }
 
@@ -3716,7 +3725,7 @@ private:
       throw Napi::Error::New(env, "Failed to register scalar function");
     }
     if (holder->internal_extra_info) {
-      holder->internal_extra_info->database_record.Record(connection_holder->database_holder);
+      holder->internal_extra_info->database_record->Record(connection_holder->database_holder);
     }
     return env.Undefined();
   }
@@ -4035,7 +4044,7 @@ private:
       throw Napi::Error::New(env, "Failed to register table function");
     }
     if (holder->internal_extra_info) {
-      holder->internal_extra_info->database_record.Record(connection_holder->database_holder);
+      holder->internal_extra_info->database_record->Record(connection_holder->database_holder);
     }
     return env.Undefined();
   }

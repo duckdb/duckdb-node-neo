@@ -77,16 +77,21 @@ function expectContextThrows(label, client_context, file_system, catalog, messag
   expectThrows(`${label} open`, () => duckdb.file_system_open_sync(file_system, filePath, readOptions()), message);
 }
 
-// Registers, through `connection`, a scalar function and a table function whose
-// callbacks keep their client contexts in `kept`, and open `filePath` through
-// them into `handles` when `open` is set.
-function registerKeepingFunctions(connection, kept, handles, open) {
-  const keep = (label, client_context) => {
+// Returns a function that keeps a callback's client context in `kept`, and opens
+// `filePath` through it into `handles` when `open` is set.
+function keeper(kept, handles, open) {
+  return (label, client_context) => {
     kept.push({ label, client_context, file_system: duckdb.client_context_get_file_system(client_context) });
     if (open) {
       handles.push(duckdb.file_system_open_sync(kept[kept.length - 1].file_system, filePath, readOptions()));
     }
   };
+}
+
+// Registers, through `connection`, a scalar function and a table function whose
+// callbacks keep their client contexts.
+function registerKeepingFunctions(connection, kept, handles, open) {
+  const keep = keeper(kept, handles, open);
   const bigint = duckdb.create_logical_type(duckdb.Type.BIGINT);
 
   const scalar_function = duckdb.create_scalar_function();
@@ -121,6 +126,49 @@ function registerKeepingFunctions(connection, kept, handles, open) {
 }
 
 const keepingQuery = 'select keep_scalar(), (select count(*) from keep_table())';
+
+// Registers, through `connection`, a copy function whose COPY TO callbacks, and
+// whose COPY FROM table function's bind, keep their client contexts.
+function registerKeepingCopyFunction(connection, kept, handles, open) {
+  const keep = keeper(kept, handles, open);
+  const reader = duckdb.create_table_function();
+  duckdb.table_function_set_name(reader, 'keep_format_reader');
+  duckdb.table_function_add_parameter(reader, duckdb.create_logical_type(duckdb.Type.VARCHAR));
+  duckdb.table_function_set_bind(reader, (info) => {
+    keep('copy from bind', duckdb.table_function_get_client_context(info));
+  });
+  duckdb.table_function_set_init(reader, () => {});
+  duckdb.table_function_set_function(reader, (_info, output) => {
+    duckdb.data_chunk_set_size(output, 0);
+  });
+
+  const copy_function = duckdb.create_copy_function();
+  duckdb.copy_function_set_name(copy_function, 'keep_format');
+  duckdb.copy_function_set_bind(copy_function, (info) => {
+    keep('copy bind', duckdb.copy_function_bind_get_client_context(info));
+  });
+  duckdb.copy_function_set_global_init(copy_function, (info) => {
+    keep('copy global init', duckdb.copy_function_global_init_get_client_context(info));
+  });
+  duckdb.copy_function_set_sink(copy_function, (info) => {
+    keep('copy sink', duckdb.copy_function_sink_get_client_context(info));
+  });
+  duckdb.copy_function_set_finalize(copy_function, (info) => {
+    keep('copy finalize', duckdb.copy_function_finalize_get_client_context(info));
+  });
+  duckdb.copy_function_set_copy_from_function(copy_function, reader);
+  duckdb.register_copy_function(connection, copy_function);
+  duckdb.destroy_table_function_sync(reader);
+  duckdb.destroy_copy_function_sync(copy_function);
+}
+
+// Runs COPY TO, which calls each COPY TO callback once, then COPY FROM.
+async function runKeepingCopies(connection) {
+  const target = path.join(dir, 'copied.keep_format');
+  await duckdb.query(connection, `copy (select 1::integer as i) to '${target}' (format keep_format)`);
+  await duckdb.query(connection, 'create or replace table copy_target (i integer)');
+  await duckdb.query(connection, `copy copy_target from '${target}' (format keep_format)`);
+}
 
 const scenarios = {
   async connection_context_disconnected() {
@@ -191,6 +239,39 @@ const scenarios = {
     }
   },
 
+  // Registered on one connection and run on another.
+  async copy_contexts_disconnected() {
+    const db = await duckdb.open();
+    const registering = await duckdb.connect(db);
+    const running = await duckdb.connect(db);
+    const kept = [];
+    registerKeepingCopyFunction(registering, kept, [], false);
+
+    await runKeepingCopies(running);
+    expectEqual(
+      'kept contexts',
+      kept.map(({ label }) => label).join(),
+      'copy bind,copy global init,copy sink,copy finalize,copy from bind',
+    );
+    const running_id = connectionId(running);
+    for (const { label, client_context } of kept) {
+      expectEqual(label, duckdb.client_context_get_connection_id(client_context), running_id);
+    }
+
+    duckdb.disconnect_sync(registering);
+    await collect();
+    for (const { label, client_context } of kept) {
+      expectEqual(`${label} after the other disconnects`, duckdb.client_context_get_connection_id(client_context), running_id);
+    }
+
+    duckdb.disconnect_sync(running);
+    await collect();
+    for (const { label, client_context, file_system } of kept) {
+      expectContextThrows(label, client_context, file_system, null, 'Connection disconnected');
+    }
+    duckdb.close_sync(db);
+  },
+
   async callback_file_system_closed() {
     const db = await duckdb.open();
     const connection = await duckdb.connect(db);
@@ -212,6 +293,23 @@ const scenarios = {
     registerKeepingFunctions(connection, kept, handles, true);
     await duckdb.query(connection, keepingQuery);
     expectEqual('handles', handles.length, 3);
+    duckdb.disconnect_sync(connection);
+    duckdb.close_sync(db);
+    kept.length = 0;
+    await collect();
+    for (const handle of handles) {
+      expectThrows('read', () => duckdb.file_handle_read_sync(handle, new Uint8Array(8)), 'File handle closed');
+    }
+  },
+
+  async copy_file_handles_closed() {
+    const db = await duckdb.open();
+    const connection = await duckdb.connect(db);
+    const kept = [];
+    const handles = [];
+    registerKeepingCopyFunction(connection, kept, handles, true);
+    await runKeepingCopies(connection);
+    expectEqual('handles', handles.length, 5);
     duckdb.disconnect_sync(connection);
     duckdb.close_sync(db);
     kept.length = 0;
