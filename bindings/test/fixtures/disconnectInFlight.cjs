@@ -161,7 +161,7 @@ const scenarios = {
       // The statement reads as destroyed at once, even while the destroy is
       // deferred.
       expectThrows('pending after destroy', () => duckdb.pending_prepared(prepared),
-        'Failed to create pending result: prepared statement destroyed');
+        'Prepared statement destroyed');
       const [result] = await expectAllResolve('execute prepared', Promise.allSettled([op]));
       const chunk = await duckdb.fetch_chunk(result);
       if (duckdb.data_chunk_get_size(chunk) !== 1) {

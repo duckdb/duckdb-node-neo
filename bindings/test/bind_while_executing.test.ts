@@ -196,7 +196,7 @@ suite('bind while executing', () => {
       duckdb.bind_int32(prepared, 1, 1);
       const op = duckdb.execute_prepared(prepared);
       duckdb.destroy_prepare_sync(prepared);
-      assert.throws(() => duckdb.bind_int32(prepared, 1, 2), /^Failed to bind int32$/);
+      assert.throws(() => duckdb.bind_int32(prepared, 1, 2), /^Prepared statement destroyed$/);
       expect(await readInt32(await op)).toBe(1);
     });
   });

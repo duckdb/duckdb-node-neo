@@ -76,9 +76,11 @@ describe('low-level handles', () => {
       statement_count
     ).prepare(0);
     connection.disconnectSync();
-    // A destroyed statement reports no parameters.
-    assert.strictEqual(tracked.parameterCount, 0);
-    assert.strictEqual(extracted.parameterCount, 0);
+    assert.throws(() => tracked.parameterCount, /Prepared statement destroyed/);
+    assert.throws(
+      () => extracted.parameterCount,
+      /Prepared statement destroyed/
+    );
     assert.strictEqual(untracked.parameterCount, 1);
   });
 
@@ -94,8 +96,7 @@ describe('low-level handles', () => {
       () => connection.trackPreparedStatement(prepared),
       'Connection disconnected'
     );
-    // A destroyed statement reports no parameters.
-    assert.strictEqual(prepared.parameterCount, 0);
+    assert.throws(() => prepared.parameterCount, /Prepared statement destroyed/);
   });
 
   test('prepared statement', async () => {

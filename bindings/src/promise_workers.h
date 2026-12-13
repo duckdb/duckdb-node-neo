@@ -341,13 +341,11 @@ public:
 
   PreparedStatementWorker(Napi::Env env, Napi::Value preparedStatementValue)
     : PromiseWorker(env),
-    prepared_statement_(GetPreparedStatementFromExternal(env, preparedStatementValue)),
-    preparedStatementValueRef_(MakeValueRef(preparedStatementValue))
+    preparedStatementValueRef_(MakeValueRef(preparedStatementValue)),
+    counted_holder_ptr_(GetLivePreparedStatementHolderFromExternal(env, preparedStatementValue))
   {
-    if (prepared_statement_) {
-      counted_holder_ptr_ = GetPreparedStatementHolderFromExternal(env, preparedStatementValue);
-      counted_holder_ptr_->in_flight++;
-    }
+    prepared_statement_ = counted_holder_ptr_->prepared;
+    counted_holder_ptr_->in_flight++;
   }
 
   ~PreparedStatementWorker() {
@@ -367,7 +365,6 @@ protected:
     PromiseWorker::OnError(e);
   }
 
-  // Null if the prepared statement was already destroyed.
   duckdb_prepared_statement prepared_statement_;
 
 private:
@@ -381,7 +378,7 @@ private:
 
   Napi::Reference<Napi::Value> preparedStatementValueRef_;
   // Set while this worker is counted in the holder's in_flight.
-  duckdb_prepared_statement_holder *counted_holder_ptr_ = nullptr;
+  duckdb_prepared_statement_holder *counted_holder_ptr_;
 
 };
 

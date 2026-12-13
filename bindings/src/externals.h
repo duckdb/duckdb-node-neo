@@ -802,19 +802,24 @@ inline duckdb_prepared_statement_holder *GetPreparedStatementHolderFromExternal(
   return GetDataFromExternal<duckdb_prepared_statement_holder>(env, PreparedStatementTypeTag, value, "Invalid prepared statement argument");
 }
 
-// Null once destroyed, even while the destroy is deferred.
-inline duckdb_prepared_statement GetPreparedStatementFromExternal(Napi::Env env, Napi::Value value) {
+// Throws if the prepared statement has been destroyed, or its destroy requested.
+inline duckdb_prepared_statement_holder *GetLivePreparedStatementHolderFromExternal(Napi::Env env, Napi::Value value) {
   auto prepared_statement_holder_ptr = GetPreparedStatementHolderFromExternal(env, value);
-  return prepared_statement_holder_ptr->destroy_requested ? nullptr : prepared_statement_holder_ptr->prepared;
+  if (prepared_statement_holder_ptr->destroy_requested) {
+    throw Napi::Error::New(env, "Prepared statement destroyed");
+  }
+  return prepared_statement_holder_ptr;
+}
+
+// Throws if destroyed, like the above.
+inline duckdb_prepared_statement GetPreparedStatementFromExternal(Napi::Env env, Napi::Value value) {
+  return GetLivePreparedStatementHolderFromExternal(env, value)->prepared;
 }
 
 // For bindings that change the bound values, which an execute in flight reads
-// on its worker thread. Null once destroyed, like the above.
+// on its worker thread. Throws if destroyed, like the above, then if executing.
 inline duckdb_prepared_statement GetPreparedStatementToBindFromExternal(Napi::Env env, Napi::Value value) {
-  auto prepared_statement_holder_ptr = GetPreparedStatementHolderFromExternal(env, value);
-  if (prepared_statement_holder_ptr->destroy_requested) {
-    return nullptr;
-  }
+  auto prepared_statement_holder_ptr = GetLivePreparedStatementHolderFromExternal(env, value);
   if (prepared_statement_holder_ptr->in_flight > 0) {
     throw Napi::Error::New(env, "Prepared statement is executing");
   }
