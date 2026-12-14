@@ -469,7 +469,8 @@ inline duckdb_database GetDatabaseFromExternal(Napi::Env env, Napi::Value value)
 struct duckdb_data_chunk_holder {
   duckdb_data_chunk chunk;
   bool owned;
-  // The rows every vector of the chunk is known to hold.
+  // The rows every vector of the chunk is known to hold. See "Vector bound
+  // assumptions" below.
   idx_t row_capacity;
   // The rows they hold after data_chunk_reset, which becomes row_capacity.
   idx_t reset_row_capacity;
@@ -931,6 +932,52 @@ inline duckdb_value GetValueFromExternal(Napi::Env env, Napi::Value value) {
 // The C API can't report a vector's capacity, so each vector external records
 // the rows its vector is known to hold, and the raw data functions check
 // against that.
+//
+// Vector bound assumptions
+//
+// The bounds the externals record rest on what follows. If one stops holding,
+// a [safe] one makes a legitimate call throw; a [silent] one can let a call
+// read or write out of bounds, or use freed memory.
+// [C API]: documented in duckdb.h. [internal]: DuckDB internals (as of 2.0.1),
+// rechecked on each DuckDB upgrade (see the root README).
+//
+// Row capacity, set in CreateExternalFor*DataChunk and CreateExternalFor*Vector:
+// - [safe] A chunk DuckDB filled (fetch_chunk, result_get_chunk, scalar
+//   function input, copy sink input) holds at least its size.
+// - [silent, C API] create_data_chunk and a table function's output chunk hold
+//   duckdb_vector_size() rows; create_vector holds its capacity; a scalar
+//   function's output holds its input's rows.
+// - [silent, C API] GetElementWidth, the validity layout (a bit per row, in
+//   64-bit words) and duckdb_string_t match duckdb.h.
+//
+// Children, in CreateExternalForChildVector and GetVectorRowCapacity:
+// - [silent, internal] A struct child holds its parent's rows; an array child
+//   holds its parent's rows times the array size.
+// - [silent, internal] A list child holds list_vector_get_size(parent) rows:
+//   list_vector_set_size reserves before growing (ListVector::SetListSize).
+//
+// vector_reference_value:
+// - [silent, internal] It points the vector at one row of new memory and frees
+//   the vectors taken from it. So it takes only create_vector vectors and
+//   values of a matching layout; the vector then holds one row, and the
+//   vectors taken from it fail their generation check.
+//
+// data_chunk_reset:
+// - [silent, internal] It reinstalls each column's cached buffers into the
+//   same vectors, so vectors and children taken before it stay valid, within
+//   their old bounds.
+// - [silent, internal] It restores the capacity the chunk was built with
+//   (reset_row_capacity): duckdb_vector_size() rows for created chunks, table
+//   function output and chunks of a materialized result; a streamed chunk's
+//   own rows (BufferedData::CopyForBuffering). The string zeroing after a
+//   reset covers that many rows.
+// - [silent, internal] Every column of those chunks has a vector cache. A
+//   column without one loses its buffer, which is why a callback's input chunk
+//   refuses resets.
+//
+// Lifetime:
+// - [silent, internal] A chunk from fetch_chunk or result_get_chunk holds a
+//   copy of its data, so it can outlive destroy_result_sync.
 
 // Shared by a vector from create_vector and the vectors taken from it, which
 // keep it alive.
