@@ -46,3 +46,21 @@ test('accepted types, including none, still create a chunk', () => {
   // Zero columns is a legitimate chunk, not a refusal.
   expect(DuckDBDataChunk.create([]).columnCount).toBe(0);
 });
+
+test('reset gives the chunk new column vectors', () => {
+  const longString = 'a string longer than twelve bytes';
+  const chunk = DuckDBDataChunk.create([VARCHAR], 2);
+  chunk.setColumnValues(0, [longString, 'short']);
+  const before = chunk.getColumnVector(0);
+  chunk.reset();
+  expect(chunk.rowCount).toBe(0);
+  const after = chunk.getColumnVector(0);
+  expect(after).not.toBe(before);
+  expect(after.itemCount).toBe(0);
+  chunk.rowCount = 2;
+  chunk.setColumnValues(0, ['short', longString]);
+  expect(new DuckDBDataChunk(chunk.chunk).getColumnValues(0)).toEqual([
+    'short',
+    longString,
+  ]);
+});
