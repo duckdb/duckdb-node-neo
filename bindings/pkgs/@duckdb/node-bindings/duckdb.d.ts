@@ -289,8 +289,11 @@ export interface Catalog {
 }
 
 /**
- * Valid only during the transaction that returned it. Access after COMMIT, ROLLBACK,
- * or disconnect can read freed memory; retaining this handle does not extend its lifetime.
+ * Valid only during the transaction that returned it: access after COMMIT
+ * or ROLLBACK can read freed memory. Reads throw "Connection disconnected"
+ * once the connection whose client context looked it up is disconnected, and
+ * a retained entry keeps that connection and its instance alive. Neither
+ * applies to a callback context whose connection wasn't found.
  */
 export interface CatalogEntry {
   __duckdb_type: 'duckdb_catalog_entry';
