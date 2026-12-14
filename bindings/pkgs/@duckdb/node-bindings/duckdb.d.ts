@@ -948,6 +948,9 @@ export function data_chunk_get_vector(chunk: DataChunk, column_index: number): V
 export function data_chunk_get_size(chunk: DataChunk): number;
 
 // DUCKDB_C_API void duckdb_data_chunk_set_size(duckdb_data_chunk chunk, idx_t size);
+/**
+ * Throws, leaving the size unchanged, if it's more than the chunk can hold.
+ */
 export function data_chunk_set_size(chunk: DataChunk, size: number): void;
 
 // DUCKDB_C_API duckdb_instance_cache duckdb_create_instance_cache(void);

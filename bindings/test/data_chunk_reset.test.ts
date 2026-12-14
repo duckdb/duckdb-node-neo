@@ -58,7 +58,6 @@ suite('data_chunk_reset', () => {
               {'n': range::INTEGER} as st from range(5)`,
           );
           duckdb.data_chunk_reset(chunk);
-          // DuckDB refuses a size above the chunk's capacity.
           duckdb.data_chunk_set_size(chunk, vectorSize);
           expect(duckdb.data_chunk_get_size(chunk)).toBe(vectorSize);
           const ints = duckdb.data_chunk_get_vector(chunk, 0);
@@ -115,7 +114,9 @@ suite('data_chunk_reset', () => {
       const chunk = await streamedChunk(connection, 'select range::INTEGER as i, range::VARCHAR as s from range(5)');
       duckdb.data_chunk_reset(chunk);
       // DuckDB allocated only the chunk's rows, so refuses more.
-      duckdb.data_chunk_set_size(chunk, 6);
+      expect(() => duckdb.data_chunk_set_size(chunk, 6)).toThrowError(
+        'Data chunk size 6 is more than the chunk can hold',
+      );
       expect(duckdb.data_chunk_get_size(chunk)).toBe(0);
       duckdb.data_chunk_set_size(chunk, 5);
       expect(duckdb.data_chunk_get_size(chunk)).toBe(5);

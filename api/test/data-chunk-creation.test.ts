@@ -98,7 +98,9 @@ test('a reset chunk from a streaming result refills only the rows it had', async
   chunk.setColumnValues(0, [5, 6, 7, 8, 9]);
   expect(chunk.getColumnValues(0)).toEqual([5, 6, 7, 8, 9]);
   chunk.reset();
-  chunk.rowCount = 10;
+  expect(() => {
+    chunk.rowCount = 10;
+  }).toThrowError('Data chunk size 10 is more than the chunk can hold');
   expect(chunk.rowCount).toBe(0);
   connection.disconnectSync();
 });

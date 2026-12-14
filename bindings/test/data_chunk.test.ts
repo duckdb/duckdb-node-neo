@@ -41,6 +41,19 @@ suite('data chunk', () => {
     duckdb.data_chunk_reset(chunk);
     expect(duckdb.data_chunk_get_size(chunk)).toBe(0);
   });
+  test('a size more than the chunk can hold throws and leaves the size', () => {
+    const int_type = duckdb.create_logical_type(duckdb.Type.INTEGER);
+    const varchar_type = duckdb.create_logical_type(duckdb.Type.VARCHAR);
+    const chunk = duckdb.create_data_chunk([int_type, varchar_type]);
+    duckdb.data_chunk_set_size(chunk, 3);
+    const tooMany = duckdb.vector_size() + 1;
+    expect(() => duckdb.data_chunk_set_size(chunk, tooMany)).toThrowError(
+      `Data chunk size ${tooMany} is more than the chunk can hold`
+    );
+    expect(duckdb.data_chunk_get_size(chunk)).toBe(3);
+    duckdb.data_chunk_set_size(chunk, duckdb.vector_size());
+    expect(duckdb.data_chunk_get_size(chunk)).toBe(duckdb.vector_size());
+  });
   test('write vector validity bit-by-bit', () => {
     const int_type = duckdb.create_logical_type(duckdb.Type.INTEGER);
     const chunk = duckdb.create_data_chunk([int_type]);

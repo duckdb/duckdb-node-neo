@@ -2000,7 +2000,15 @@ private:
     auto env = info.Env();
     auto chunk = GetDataChunkFromExternal(env, info[0]);
     auto size = info[1].As<Napi::Number>().Uint32Value();
+    auto old_size = duckdb_data_chunk_get_size(chunk);
     duckdb_data_chunk_set_size(chunk, size);
+    // DuckDB refuses a size above the chunk's capacity without reporting it,
+    // possibly after resizing some of its columns.
+    if (duckdb_data_chunk_get_size(chunk) != size) {
+      duckdb_data_chunk_set_size(chunk, old_size);
+      throw Napi::Error::New(env,
+        "Data chunk size " + std::to_string(size) + " is more than the chunk can hold");
+    }
     return env.Undefined();
   }
 
