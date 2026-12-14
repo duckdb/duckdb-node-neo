@@ -611,6 +611,7 @@ protected:
 
   void Execute() override {
     data_chunk_ = duckdb_fetch_chunk(*result_ptr_);
+    streamed_ = duckdb_result_is_streaming(*result_ptr_);
     if (auto error = duckdb_result_error(result_ptr_)) {
       if (data_chunk_) {
         duckdb_destroy_data_chunk(&data_chunk_);
@@ -620,7 +621,9 @@ protected:
   }
 
   Napi::Value Result() override {
-    return CreateExternalForFilledDataChunk(Env(), data_chunk_);
+    return streamed_
+      ? CreateExternalForStreamedDataChunk(Env(), data_chunk_)
+      : CreateExternalForMaterializedDataChunk(Env(), data_chunk_);
   }
 
 private:
@@ -629,5 +632,6 @@ private:
   duckdb_result *result_ptr_;
   Napi::Reference<Napi::Value> resultValueRef_;
   duckdb_data_chunk data_chunk_ = nullptr;
+  bool streamed_ = false;
 
 };
