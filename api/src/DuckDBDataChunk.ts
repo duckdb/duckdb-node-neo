@@ -39,6 +39,15 @@ export class DuckDBDataChunk {
     }
     return chunk;
   }
+  /**
+   * Empties the chunk and frees its strings. Column vectors got before the
+   * reset, which `getColumnVector` keeps returning until `rowCount` is set,
+   * return stale values, and empty strings for strings longer than twelve
+   * bytes.
+   *
+   * Throws for a scalar function's input chunk or a copy function's sink
+   * input chunk.
+   */
   public reset() {
     duckdb.data_chunk_reset(this.chunk);
   }

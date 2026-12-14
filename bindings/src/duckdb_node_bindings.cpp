@@ -1938,6 +1938,7 @@ private:
     if (!data_chunk) {
       throw Napi::Error::New(env, "Failed to create data chunk. One or more column types are not supported.");
     }
+    ZeroDataChunkStringData(data_chunk, duckdb_vector_size());
     return CreateExternalForCreatedDataChunk(env, data_chunk);
   }
 
@@ -1948,8 +1949,13 @@ private:
   // function data_chunk_reset(chunk: DataChunk): void
   Napi::Value data_chunk_reset(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto chunk = GetDataChunkFromExternal(env, info[0]);
-    duckdb_data_chunk_reset(chunk);
+    auto &data_chunk_holder = GetDataChunkHolderFromExternal(env, info[0]);
+    if (data_chunk_holder->input) {
+      throw Napi::Error::New(env, "Cannot reset a callback's input data chunk");
+    }
+    duckdb_data_chunk_reset(data_chunk_holder->chunk);
+    // The reset freed the strings; zeroed, their rows read as empty strings.
+    ZeroDataChunkStringData(data_chunk_holder->chunk, data_chunk_holder->row_capacity);
     return env.Undefined();
   }
 
@@ -5226,6 +5232,7 @@ private:
     if (!vector) {
       throw Napi::Error::New(env, "Failed to create vector");
     }
+    ZeroStringData(vector, 0, capacity);
     return CreateExternalForOwnedVector(env, vector, capacity);
   }
 
@@ -5330,7 +5337,10 @@ private:
     auto env = info.Env();
     auto vector = GetVectorFromExternal(env, info[0]);
     auto size = info[1].As<Napi::Number>().Uint32Value();
+    auto old_size = duckdb_list_vector_get_size(vector);
     duckdb_list_vector_set_size(vector, size);
+    // Rows the child gains are uninitialized.
+    ZeroStringData(duckdb_list_vector_get_child(vector), old_size, size);
     return env.Undefined();
   }
 

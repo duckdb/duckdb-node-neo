@@ -1,5 +1,6 @@
-// Column vectors used after their data chunk is collected. Without the chunk
-// kept alive these crash the process or read freed memory.
+// Column vectors used after their data chunk is collected, after it is reset,
+// or before they are written. Without the chunk kept alive or the strings
+// zeroed, these crash the process or read freed memory.
 //
 // Run as: node --expose-gc chunkVectorLifetime.cjs <scenario>. Loads the built
 // package, so build the API first.
@@ -70,6 +71,46 @@ const scenarios = {
       const item = vector.getItem(i);
       if (item !== longString(i)) {
         throw new Error(`row ${i} is ${JSON.stringify(item)}`);
+      }
+    }
+    connection.closeSync();
+    instance.closeSync();
+  },
+
+  // A new chunk's strings were never written. Unzeroed, they can point
+  // anywhere, and reading them crashed.
+  async read_unwritten_columns() {
+    for (let k = 0; k < 200; k++) {
+      const used = DuckDBDataChunk.create([VARCHAR], rowCount);
+      used.setColumnValues(0, Array.from({ length: rowCount }, (_, i) => longString(i)));
+      const chunk = DuckDBDataChunk.create([VARCHAR, STRUCT({ s: VARCHAR })], rowCount);
+      const strings = chunk.getColumnValues(0);
+      const structs = chunk.getColumnValues(1);
+      for (let i = 0; i < rowCount; i++) {
+        if (strings[i] !== '' || structs[i].entries.s !== '') {
+          throw new Error(`row ${i} is ${JSON.stringify(String(strings[i]))}`);
+        }
+      }
+    }
+  },
+
+  // A reset frees the strings that columns got before it point at.
+  async read_held_columns_after_reset() {
+    const instance = await DuckDBInstance.create();
+    const connection = await instance.connect();
+    const result = await connection.run(
+      `select 'a string longer than twelve bytes ' || i as s, s::BLOB as b from range(${rowCount}) t(i)`,
+    );
+    const chunk = await result.fetchChunk();
+    const strings = chunk.getColumnVector(0);
+    const blobs = chunk.getColumnVector(1);
+    chunk.reset();
+    await collect();
+    for (let i = 0; i < rowCount; i++) {
+      const string = strings.getItem(i);
+      const blob = blobs.getItem(i);
+      if (string !== '' || blob.bytes.length !== 0) {
+        throw new Error(`row ${i} is ${JSON.stringify(String(string))}, ${JSON.stringify(String(blob))}`);
       }
     }
     connection.closeSync();

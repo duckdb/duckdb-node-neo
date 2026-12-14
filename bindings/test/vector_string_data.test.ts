@@ -1,6 +1,43 @@
 import duckdb from '@duckdb/node-bindings';
+import { execFile } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { expect, suite, test } from 'vitest';
 import { withConnection } from './utils/withConnection';
+
+// Without the string data zeroed, or input resets refused, the fixture's
+// scenarios read uninitialized or freed memory and can crash the process, so
+// they run in a child process, which checks each result itself.
+
+const fixturePath = fileURLToPath(new URL('./fixtures/stringData.cjs', import.meta.url));
+const bindingsRoot = fileURLToPath(new URL('..', import.meta.url));
+
+// Each scenario takes well under a second. This must stay below the per-test
+// timeout, so that execFile, not vitest, kills a hung child.
+const exitTimeoutMs = 15000;
+const testTimeoutMs = 30000;
+
+async function expectSurvives(scenario: string) {
+  const result = await new Promise<{ stdout: string; stderr: string; code: number | null; signal: NodeJS.Signals | null }>(
+    (resolve) => {
+      const child = execFile(
+        process.execPath,
+        [fixturePath, scenario],
+        { cwd: bindingsRoot, timeout: exitTimeoutMs },
+        (_error, stdout, stderr) => {
+          resolve({ stdout, stderr, code: child.exitCode, signal: child.signalCode });
+        },
+      );
+    },
+  );
+  expect(
+    { code: result.code, signal: result.signal, stderr: result.stderr },
+    `scenario "${scenario}"`,
+  ).toEqual({ code: 0, signal: null, stderr: '' });
+  expect(result.stdout.trim()).toBe('done');
+}
 
 const longString = (i: number) => `a string longer than twelve bytes ${i}`;
 
@@ -104,7 +141,67 @@ suite('vector_get_string_data', () => {
     expect(() => duckdb.vector_get_string_data(child, 2)).toThrowError(rangeMessage(2, 2));
   });
 
+  test('vectors taken before data_chunk_reset keep reading and writing strings', () => {
+    const chunk = duckdb.create_data_chunk([varcharType()]);
+    const vector = duckdb.data_chunk_get_vector(chunk, 0);
+    duckdb.vector_assign_string_element(vector, 0, longString(0));
+    duckdb.data_chunk_reset(chunk);
+    expect(readString(vector, 0)).toBe('');
+    duckdb.vector_assign_string_element(vector, 0, longString(1));
+    expect(readString(vector, 0)).toBe(longString(1));
+    expect(readString(duckdb.data_chunk_get_vector(chunk, 0), 0)).toBe(longString(1));
+  });
+
+  suite('unwritten rows read as empty strings', { timeout: testTimeoutMs }, () => {
+    test('in a chunk from create_data_chunk, including struct and array children', async () => {
+      await expectSurvives('created_chunk');
+    });
+    test('in a vector from create_vector', async () => {
+      await expectSurvives('created_vector');
+    });
+    test('in the rows a list child gains from list_vector_set_size', async () => {
+      await expectSurvives('grown_list');
+    });
+    test('in vectors taken before or after data_chunk_reset', async () => {
+      await expectSurvives('vectors_across_reset');
+    });
+    test('in table function output chunks and scalar function output vectors', async () => {
+      await expectSurvives('callback_outputs');
+    });
+  });
+
   suite('callback chunks', () => {
+    test('a scalar function\'s input chunk refuses data_chunk_reset', { timeout: testTimeoutMs }, async () => {
+      await expectSurvives('reset_callback_inputs');
+    });
+    test('a copy function\'s input chunk refuses data_chunk_reset', async () => {
+      await withConnection(async (connection) => {
+        const outcomes: unknown[] = [];
+        const copy_function = duckdb.create_copy_function();
+        duckdb.copy_function_set_name(copy_function, 'reset_format');
+        duckdb.copy_function_set_sink(copy_function, (_info, input) => {
+          try {
+            duckdb.data_chunk_reset(input);
+            outcomes.push('no error');
+          } catch (e) {
+            outcomes.push((e as Error).message);
+          }
+          outcomes.push(readString(duckdb.data_chunk_get_vector(input, 0), 0));
+        });
+        duckdb.register_copy_function(connection, copy_function);
+        duckdb.destroy_copy_function_sync(copy_function);
+        const dir = mkdtempSync(path.join(os.tmpdir(), 'duckdb-string-data-'));
+        try {
+          await duckdb.query(
+            connection,
+            `COPY (select '${longString(0)}') TO '${path.join(dir, 'out')}' (FORMAT reset_format)`,
+          );
+        } finally {
+          rmSync(dir, { recursive: true, force: true });
+        }
+        expect(outcomes).toEqual(["Cannot reset a callback's input data chunk", longString(0)]);
+      });
+    });
     test('reads a scalar function\'s input strings during the callback', async () => {
       await withConnection(async (connection) => {
         const seen: (string | null)[] = [];
@@ -136,6 +233,37 @@ suite('vector_get_string_data', () => {
         expect(() => duckdb.vector_get_string_data(input!, 0)).toThrowError(
           'Vector used after its callback returned',
         );
+      });
+    });
+    test('a table function\'s output chunk can be reset during the call', async () => {
+      await withConnection(async (connection) => {
+        const outcomes: unknown[] = [];
+        const table_function = duckdb.create_table_function();
+        duckdb.table_function_set_name(table_function, 'reset_output');
+        duckdb.table_function_set_bind(table_function, (info) => {
+          duckdb.bind_add_result_column(info, 's', varcharType());
+        });
+        duckdb.table_function_set_init(table_function, () => {});
+        let done = false;
+        duckdb.table_function_set_function(table_function, (_info, output) => {
+          if (done) {
+            duckdb.data_chunk_set_size(output, 0);
+            return;
+          }
+          done = true;
+          const before = duckdb.data_chunk_get_vector(output, 0);
+          duckdb.vector_assign_string_element(before, 0, longString(0));
+          outcomes.push(readString(before, 0));
+          duckdb.data_chunk_reset(output);
+          outcomes.push(readString(before, 0));
+          duckdb.vector_assign_string_element(before, 0, longString(1));
+          outcomes.push(readString(duckdb.data_chunk_get_vector(output, 0), 0));
+          duckdb.data_chunk_set_size(output, 1);
+        });
+        duckdb.register_table_function(connection, table_function);
+        const chunk = await fetchFirstChunk(connection, 'select * from reset_output()');
+        expect(outcomes).toEqual([longString(0), '', longString(1)]);
+        expect(readString(duckdb.data_chunk_get_vector(chunk, 0), 0)).toBe(longString(1));
       });
     });
   });

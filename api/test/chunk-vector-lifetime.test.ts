@@ -2,9 +2,9 @@ import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { expect, suite, test } from 'vitest';
 
-// Without the chunk kept alive these scenarios crash the process, so they run
-// in a child process, which checks each result itself. The fixture loads the
-// built package.
+// Without the chunk kept alive or the strings zeroed, these scenarios crash the
+// process or read freed memory, so they run in a child process, which checks
+// each result itself. The fixture loads the built package.
 
 const fixturePath = fileURLToPath(
   new URL('./fixtures/chunkVectorLifetime.cjs', import.meta.url),
@@ -54,5 +54,11 @@ suite('chunk vector lifetime', { timeout: testTimeoutMs }, () => {
   });
   test('reading a fetched chunk column after the chunk is collected', async () => {
     await expectSurvives('read_fetched_chunk_column');
+  });
+  test('reading string columns of a new chunk before writing them', async () => {
+    await expectSurvives('read_unwritten_columns');
+  });
+  test('reading long strings from columns got before DuckDBDataChunk.reset()', async () => {
+    await expectSurvives('read_held_columns_after_reset');
   });
 });
