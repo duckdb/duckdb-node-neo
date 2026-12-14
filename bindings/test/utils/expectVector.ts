@@ -75,7 +75,7 @@ function expectDataVector(vector: duckdb.Vector, expectedVector: ExpectedDataVec
   const dv = getVectorData(vector, itemCount, expectedVector.itemBytes);
   for (let row = 0; row < itemCount; row++) {
     expectValidity(validityBytes, validity, row, expectedVector.validity ? expectedVector.validity[row] : true, `${vectorName} row[${row}]`);
-    expect(getValue(expectedLogicalType, validity, dv, row), `${vectorName} row[${row}]`).toStrictEqual(expectedVector.values[row]);
+    expect(getValue(expectedLogicalType, validity, vector, dv, row), `${vectorName} row[${row}]`).toStrictEqual(expectedVector.values[row]);
   }
 }
 

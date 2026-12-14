@@ -442,6 +442,7 @@ public:
       InstanceMethod("validity_set_row_valid", &DuckDBNodeAddon::validity_set_row_valid),
 
       InstanceMethod("get_data_from_pointer", &DuckDBNodeAddon::get_data_from_pointer),
+      InstanceMethod("vector_get_string_data", &DuckDBNodeAddon::vector_get_string_data),
       InstanceMethod("copy_data_to_vector", &DuckDBNodeAddon::copy_data_to_vector),
       InstanceMethod("copy_data_to_vector_validity", &DuckDBNodeAddon::copy_data_to_vector_validity),
     });
@@ -5468,6 +5469,22 @@ private:
     auto pointer_pointer = reinterpret_cast<uint8_t**>(data + pointer_offset);
     auto pointer = *pointer_pointer;
     return Napi::Buffer<uint8_t>::NewOrCopy(env, pointer, byte_count);
+  }
+
+  // ADDED
+  // function vector_get_string_data(vector: Vector, row_index: number): Uint8Array | null
+  Napi::Value vector_get_string_data(const Napi::CallbackInfo& info) {
+    auto env = info.Env();
+    auto row_index = info[1].As<Napi::Number>().Uint32Value();
+    auto vector = GetStringVectorRowFromExternal(env, info[0], row_index);
+    // A NULL row's string_t may never have been written.
+    auto validity = duckdb_vector_get_validity(vector);
+    if (validity && !duckdb_validity_row_is_valid(validity, row_index)) {
+      return env.Null();
+    }
+    auto string = &reinterpret_cast<duckdb_string_t*>(duckdb_vector_get_data(vector))[row_index];
+    auto data = reinterpret_cast<const uint8_t*>(duckdb_string_t_data(string));
+    return Napi::Buffer<uint8_t>::NewOrCopy(env, const_cast<uint8_t*>(data), duckdb_string_t_length(*string));
   }
 
   // ADDED

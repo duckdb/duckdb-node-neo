@@ -2013,6 +2013,17 @@ export function validity_set_row_valid(validity: Uint8Array, row_index: number):
 export function get_data_from_pointer(array_buffer: ArrayBuffer, pointer_offset: number, byte_count: number): Uint8Array;
 
 // ADDED
+/**
+ * Returns a copy of the bytes of the `duckdb_string_t` at `row_index` of a
+ * VARCHAR, BLOB, BIT, BIGNUM or GEOMETRY vector, inlined or not, or null if
+ * the row is NULL.
+ *
+ * Throws if the vector doesn't hold strings, or `row_index` is past the rows
+ * it holds (see `vector_get_data`).
+ */
+export function vector_get_string_data(vector: Vector, row_index: number): Uint8Array | null;
+
+// ADDED
 /** 
  * Copy `source_byte_count` bytes from `source_buffer` at `source_byte_offset` into `target_vector` at `target_byte_offset`.
  * 
