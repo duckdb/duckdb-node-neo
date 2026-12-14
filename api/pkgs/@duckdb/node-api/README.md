@@ -178,10 +178,10 @@ try {
 ```
 
 `getCatalog` requires an active transaction and returns `null` otherwise.
-Use `getEntry` only within the transaction in which the catalog was
-acquired, while its database remains attached and its connection remains
-open. `getEntry` throws once the connection disconnects; the transaction
-and attachment are not checked.
+`getEntry` finds the catalog by name again on each call, so it uses
+whichever database is attached under that name now. It throws if the
+connection is disconnected, if no transaction is active, or if no catalog
+has the name, such as after `DETACH`.
 
 When using a client context from a registered function's callback, perform
 catalog lookups synchronously in that callback. Store entry snapshots in

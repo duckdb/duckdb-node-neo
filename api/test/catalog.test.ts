@@ -189,4 +189,43 @@ describe('catalog', () => {
       instance.closeSync();
     }
   });
+
+  test('getEntry finds the catalog by name, throwing after DETACH and using a re-attached database', async () => {
+    const instance = await DuckDBInstance.create();
+    const connection = await instance.connect();
+    const second = await instance.connect();
+    const notFound =
+      'Catalog "other" not found; it may have been detached, or no transaction is active';
+    try {
+      await connection.run("ATTACH ':memory:' AS other");
+      await connection.run('CREATE TABLE other.first(i INTEGER)');
+      await connection.run('BEGIN TRANSACTION');
+      const catalog = connection.clientContext.getCatalog('other')!;
+      expect(catalog.getEntry(CatalogEntryType.TABLE, 'main', 'first')!.name).toBe('first');
+      await connection.run('COMMIT');
+
+      expect(() => catalog.getEntry(CatalogEntryType.TABLE, 'main', 'first'))
+        .toThrowError(notFound);
+
+      await second.run('DETACH other');
+      await connection.run('BEGIN TRANSACTION');
+      expect(() => catalog.getEntry(CatalogEntryType.TABLE, 'main', 'first'))
+        .toThrowError(notFound);
+      await connection.run('ROLLBACK');
+
+      await connection.run("ATTACH ':memory:' AS other");
+      await connection.run('CREATE TABLE other.second(i INTEGER)');
+      await connection.run('BEGIN TRANSACTION');
+      try {
+        expect(catalog.getEntry(CatalogEntryType.TABLE, 'main', 'first')).toBeNull();
+        expect(catalog.getEntry(CatalogEntryType.TABLE, 'main', 'second')!.name).toBe('second');
+      } finally {
+        await connection.run('ROLLBACK');
+      }
+    } finally {
+      second.disconnectSync();
+      connection.disconnectSync();
+      instance.closeSync();
+    }
+  });
 });

@@ -41,9 +41,8 @@ export class DuckDBClientContext {
    * a registered function callback. Returns null if no transaction is active
    * or the catalog does not exist. The connection must remain open.
    *
-   * Use the returned catalog's getEntry only within the transaction or callback
-   * in which it was acquired. Its typeName is copied and remains readable
-   * after that scope ends.
+   * For a catalog from a callback's client context, call getEntry only within
+   * that callback. Its typeName is a copy that stays readable.
    */
   public getCatalog(name: string): DuckDBCatalog | null {
     const catalog = duckdb.client_context_get_catalog(

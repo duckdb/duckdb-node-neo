@@ -710,6 +710,12 @@ export function catalog_get_type_name(catalog: Catalog): string;
  * either instance is unknown (a callback client context whose connection
  * wasn't found), only the client context the catalog came from is
  * accepted.
+ *
+ * Each call finds the catalog again, through `context`, by the name it was
+ * looked up by, so it uses whichever database is attached under that name
+ * now; per-connection names like `temp` resolve to `context`'s own. Throws
+ * if the name doesn't resolve: the database was detached, or `context` has
+ * no active transaction.
  */
 export function catalog_get_entry(catalog: Catalog, context: ClientContext, entry_type: CatalogEntryType, schema_name: string, entry_name: string): CatalogEntry | null;
 // DUCKDB_C_API void duckdb_destroy_catalog(duckdb_catalog *catalog);
