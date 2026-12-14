@@ -147,18 +147,6 @@ inline duckdb_appender GetAppenderFromExternal(Napi::Env env, Napi::Value value)
   return GetDataFromExternal<_duckdb_appender>(env, AppenderTypeTag, value, "Invalid appender argument");
 }
 
-inline void FinalizeCatalogEntry(Napi::BasicEnv, duckdb_catalog_entry entry) {
-  duckdb_destroy_catalog_entry(&entry);
-}
-
-inline Napi::External<_duckdb_catalog_entry> CreateExternalForCatalogEntry(Napi::Env env, duckdb_catalog_entry entry) {
-  return CreateExternal<_duckdb_catalog_entry>(env, CatalogEntryTypeTag, entry, FinalizeCatalogEntry);
-}
-
-inline duckdb_catalog_entry GetCatalogEntryFromExternal(Napi::Env env, Napi::Value value) {
-  return GetDataFromExternal<_duckdb_catalog_entry>(env, CatalogEntryTypeTag, value, "Invalid catalog entry argument");
-}
-
 struct duckdb_connection_holder;
 
 struct duckdb_client_context_holder {
@@ -329,12 +317,17 @@ inline Napi::External<std::shared_ptr<duckdb_connection_holder>> CreateExternalF
   return CreateExternalForSharedHolder(env, ConnectionTypeTag, std::move(connection_holder));
 }
 
-inline const std::shared_ptr<duckdb_client_context_holder> &GetConnectedClientContextHolderFromExternal(Napi::Env env, Napi::Value value) {
-  auto &client_context_holder = GetClientContextHolderFromExternal(env, value);
-  auto &connection_holder = client_context_holder->connection_holder;
+// Unchecked for a callback client context whose connection was not found.
+inline void CheckClientContextConnected(Napi::Env env, const duckdb_client_context_holder &client_context_holder) {
+  auto &connection_holder = client_context_holder.connection_holder;
   if (connection_holder && connection_holder->disconnected) {
     throw Napi::Error::New(env, "Connection disconnected");
   }
+}
+
+inline const std::shared_ptr<duckdb_client_context_holder> &GetConnectedClientContextHolderFromExternal(Napi::Env env, Napi::Value value) {
+  auto &client_context_holder = GetClientContextHolderFromExternal(env, value);
+  CheckClientContextConnected(env, *client_context_holder);
   return client_context_holder;
 }
 
@@ -375,20 +368,17 @@ inline duckdb_database_holder *GetDatabaseHolderOfClientContext(const duckdb_cli
   return connection_holder ? connection_holder->database_holder.get() : nullptr;
 }
 
-// Throws unless the catalog's database is open and is the client context's. If
-// either database is unknown, only the catalog's own client context passes.
+// Throws unless the catalog's database is the client context's. If either
+// database is unknown, only the catalog's own client context passes.
 inline void CheckCatalogMatchesClientContext(
   Napi::Env env,
   const duckdb_catalog_holder &catalog_holder,
   const std::shared_ptr<duckdb_client_context_holder> &client_context_holder
 ) {
-  auto catalog_database_holder_ptr = GetDatabaseHolderOfClientContext(*catalog_holder.client_context_holder);
-  if (catalog_database_holder_ptr && catalog_database_holder_ptr->closed) {
-    throw Napi::Error::New(env, "Instance closed");
-  }
   if (client_context_holder == catalog_holder.client_context_holder) {
     return;
   }
+  auto catalog_database_holder_ptr = GetDatabaseHolderOfClientContext(*catalog_holder.client_context_holder);
   auto database_holder_ptr = GetDatabaseHolderOfClientContext(*client_context_holder);
   if (!catalog_database_holder_ptr || !database_holder_ptr) {
     throw Napi::Error::New(env,
@@ -397,6 +387,36 @@ inline void CheckCatalogMatchesClientContext(
   if (database_holder_ptr != catalog_database_holder_ptr) {
     throw Napi::Error::New(env, "Catalog belongs to a different instance than the client context");
   }
+}
+
+// Keeps the client context the entry was looked up through.
+struct duckdb_catalog_entry_holder {
+  duckdb_catalog_entry entry;
+  std::shared_ptr<duckdb_client_context_holder> client_context_holder;
+
+  ~duckdb_catalog_entry_holder() {
+    duckdb_destroy_catalog_entry(&entry);
+  }
+};
+
+inline void FinalizeCatalogEntryHolder(Napi::BasicEnv, duckdb_catalog_entry_holder *catalog_entry_holder_ptr) {
+  delete catalog_entry_holder_ptr;
+}
+
+inline Napi::External<duckdb_catalog_entry_holder> CreateExternalForCatalogEntry(
+  Napi::Env env,
+  duckdb_catalog_entry entry,
+  std::shared_ptr<duckdb_client_context_holder> client_context_holder
+) {
+  return CreateExternal<duckdb_catalog_entry_holder>(env, CatalogEntryTypeTag,
+    new duckdb_catalog_entry_holder { entry, std::move(client_context_holder) }, FinalizeCatalogEntryHolder);
+}
+
+inline duckdb_catalog_entry GetCatalogEntryFromExternal(Napi::Env env, Napi::Value value) {
+  auto catalog_entry_holder_ptr = GetDataFromExternal<duckdb_catalog_entry_holder>(
+    env, CatalogEntryTypeTag, value, "Invalid catalog entry argument");
+  CheckClientContextConnected(env, *catalog_entry_holder_ptr->client_context_holder);
+  return catalog_entry_holder_ptr->entry;
 }
 
 // The database a function was registered through, for finding the connection of
@@ -978,6 +998,14 @@ inline duckdb_value GetValueFromExternal(Napi::Env env, Napi::Value value) {
 // Lifetime:
 // - [silent, internal] A chunk from fetch_chunk or result_get_chunk holds a
 //   copy of its data, so it can outlive destroy_result_sync.
+
+// Lifetime assumptions
+//
+// Tagged as above.
+// - [silent, internal] A ClientContext holds a shared_ptr to its
+//   DatabaseInstance, and duckdb_close only drops the database wrapper's
+//   reference. So CheckClientContextConnected lets catalog lookups and entry
+//   reads through after close_sync while the connection is open.
 
 // Shared by a vector from create_vector and the vectors taken from it, which
 // keep it alive.

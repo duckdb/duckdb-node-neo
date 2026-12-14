@@ -217,18 +217,46 @@ suite('catalog and client context pairing', () => {
       });
     });
   });
-  test('throws once the instance is closed', async () => {
-    const db = await duckdb.open();
-    const connection = await duckdb.connect(db);
-    await duckdb.query(connection, 'BEGIN TRANSACTION');
-    const context = duckdb.connection_get_client_context(connection);
-    const catalog = duckdb.client_context_get_catalog(context, 'memory')!;
-    // The connection stays open, so only the close is reported.
-    duckdb.close_sync(db);
-    expect(() =>
-      duckdb.catalog_get_entry(catalog, context, duckdb.CatalogEntryType.TABLE, 'main', 't'),
-    ).toThrowError('Instance closed');
-    duckdb.disconnect_sync(connection);
+  test('looks up after the instance closes while the connection is open, and throws once it disconnects', async () => {
+    await withConnection(async (connection, db) => {
+      await duckdb.query(connection, 'CREATE TABLE t(i INTEGER)');
+      await duckdb.query(connection, 'BEGIN TRANSACTION');
+      const context = duckdb.connection_get_client_context(connection);
+      const catalog = duckdb.client_context_get_catalog(context, 'memory')!;
+      duckdb.close_sync(db);
+      const entry = duckdb.catalog_get_entry(catalog, context, duckdb.CatalogEntryType.TABLE, 'main', 't');
+      expect(duckdb.catalog_entry_get_name(entry!)).toBe('t');
+      duckdb.disconnect_sync(connection);
+      expect(() =>
+        duckdb.catalog_get_entry(catalog, context, duckdb.CatalogEntryType.TABLE, 'main', 't'),
+      ).toThrowError('Connection disconnected');
+    });
+  });
+  test("looks up through another connection after the catalog's connection disconnects and the instance closes", async () => {
+    await withConnection(async (connection, db) => {
+      const other = await duckdb.connect(db);
+      try {
+        await duckdb.query(connection, 'CREATE TABLE t(i INTEGER)');
+        await duckdb.query(connection, 'BEGIN TRANSACTION');
+        await duckdb.query(other, 'BEGIN TRANSACTION');
+        const catalog = duckdb.client_context_get_catalog(
+          duckdb.connection_get_client_context(connection),
+          'memory',
+        )!;
+        duckdb.disconnect_sync(connection);
+        duckdb.close_sync(db);
+        const entry = duckdb.catalog_get_entry(
+          catalog,
+          duckdb.connection_get_client_context(other),
+          duckdb.CatalogEntryType.TABLE,
+          'main',
+          't',
+        );
+        expect(duckdb.catalog_entry_get_name(entry!)).toBe('t');
+      } finally {
+        duckdb.disconnect_sync(other);
+      }
+    });
   });
   test('a callback client context with no known instance accepts only itself', async () => {
     // Registered through two databases, so the callback's client context has

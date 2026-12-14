@@ -75,8 +75,9 @@ Update the setting count and flag names in
 
 Also change DuckDB version in package versions.
 
-Recheck the `[internal]` assumptions under "Vector bound assumptions" in
-`bindings/src/externals.h` against the new DuckDB source.
+Recheck the `[internal]` assumptions under "Vector bound assumptions" and
+"Lifetime assumptions" in `bindings/src/externals.h` against the new DuckDB
+source.
 
 ### Check Function Signatures
 
