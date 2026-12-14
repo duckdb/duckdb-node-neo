@@ -64,9 +64,16 @@ export class DuckDBGeometryVector extends DuckDBVector<DuckDBGeometryValue> {
     if (cachedItem !== undefined) {
       return cachedItem;
     }
-    return this.validity.itemValid(itemIndex)
-      ? new DuckDBGeometryValue(getBuffer(this.dataView, itemIndex * 16))
-      : null;
+    if (!this.validity.itemValid(itemIndex)) {
+      return null;
+    }
+    const bytes = getBuffer(
+      this.dataView,
+      itemIndex * 16,
+      this.vector,
+      this.itemOffset + itemIndex
+    );
+    return bytes ? new DuckDBGeometryValue(bytes) : null;
   }
   public override setItem(itemIndex: number, value: DuckDBGeometryValue | null) {
     this.itemCache[this.itemOffset + itemIndex] = value;

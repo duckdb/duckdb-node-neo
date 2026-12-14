@@ -62,7 +62,12 @@ export class DuckDBVarCharVector extends DuckDBVector<string> {
       return cachedItem;
     }
     const item = this.validity.itemValid(itemIndex)
-      ? getString(this.dataView, itemIndex * 16)
+      ? getString(
+          this.dataView,
+          itemIndex * 16,
+          this.vector,
+          this.itemOffset + itemIndex
+        )
       : null;
     this.itemCache[this.itemOffset + itemIndex] = item;
     return item;

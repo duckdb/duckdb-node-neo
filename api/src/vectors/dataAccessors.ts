@@ -57,7 +57,18 @@ export function getUInt128(dataView: DataView, offset: number): bigint {
   return (BigInt.asUintN(64, upper) << BigInt(64)) | BigInt.asUintN(64, lower);
 }
 
-export function getStringBytes(dataView: DataView, offset: number): Uint8Array {
+/**
+ * Reads the `string_t` at `offset` of `dataView`, a copy of the data of
+ * `vector`, where it is row `rowIndex`. Inlined bytes (twelve or fewer) come
+ * from the copy; longer ones from the live vector, so null if the live row is
+ * NULL.
+ */
+export function getStringBytes(
+  dataView: DataView,
+  offset: number,
+  vector: duckdb.Vector,
+  rowIndex: number
+): Uint8Array | null {
   const lengthInBytes = dataView.getUint32(offset, true);
   if (lengthInBytes <= 12) {
     return new Uint8Array(
@@ -65,26 +76,42 @@ export function getStringBytes(dataView: DataView, offset: number): Uint8Array {
       dataView.byteOffset + offset + 4,
       lengthInBytes
     );
-  } else {
-    return duckdb.get_data_from_pointer(
-      dataView.buffer as ArrayBuffer,
-      dataView.byteOffset + offset + 8,
-      lengthInBytes
-    );
   }
+  return duckdb.vector_get_string_data(vector, rowIndex);
 }
 
 /** Keeps a leading U+FEFF as part of the value instead of stripping it. */
 export const textDecoder = new TextDecoder('utf-8', { ignoreBOM: true });
 
-export function getString(dataView: DataView, offset: number): string {
-  const stringBytes = getStringBytes(dataView, offset);
-  return textDecoder.decode(stringBytes);
+export function getString(
+  dataView: DataView,
+  offset: number,
+  vector: duckdb.Vector,
+  rowIndex: number
+): string | null {
+  const stringBytes = getStringBytes(dataView, offset, vector, rowIndex);
+  return stringBytes ? textDecoder.decode(stringBytes) : null;
 }
 
-export function getBuffer(dataView: DataView, offset: number): Buffer {
-  const stringBytes = getStringBytes(dataView, offset);
-  return Buffer.from(stringBytes);
+export function getBuffer(
+  dataView: DataView,
+  offset: number,
+  vector: duckdb.Vector,
+  rowIndex: number
+): Buffer | null {
+  const stringBytes = getStringBytes(dataView, offset, vector, rowIndex);
+  if (!stringBytes) {
+    return null;
+  }
+  // Copy an inlined string out of the shared data copy; a longer one is
+  // already a copy of its own.
+  return stringBytes.byteLength > 12
+    ? Buffer.from(
+        stringBytes.buffer,
+        stringBytes.byteOffset,
+        stringBytes.byteLength
+      )
+    : Buffer.from(stringBytes);
 }
 
 export function getBigNumFromBytes(bytes: Uint8Array): bigint {

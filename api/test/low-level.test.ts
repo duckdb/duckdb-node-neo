@@ -1,10 +1,12 @@
 import duckdb from '@duckdb/node-bindings';
 import { assert, describe, test } from 'vitest';
 import {
+  DuckDBDataChunk,
   DuckDBExtractedStatements,
   DuckDBInstance,
   DuckDBMaterializedResult,
   DuckDBPreparedStatement,
+  VARCHAR,
 } from '../src';
 
 describe('low-level handles', () => {
@@ -104,5 +106,13 @@ describe('low-level handles', () => {
     using connection = await instance.connect();
     const prepared = await connection.prepare('select $1::int, $2::int');
     assert.strictEqual(duckdb.nparams(prepared.prepared_statement), 2);
+  });
+  test('a long string nulled through another wrapper of the chunk reads as null', () => {
+    const longString = 'a string longer than twelve bytes';
+    const chunk = DuckDBDataChunk.create([VARCHAR], 1);
+    chunk.setColumnValues(0, [longString]);
+    const held = new DuckDBDataChunk(chunk.chunk).getColumnVector(0);
+    new DuckDBDataChunk(chunk.chunk).setColumnValues(0, [null]);
+    assert.isNull(held.getItem(0));
   });
 });
