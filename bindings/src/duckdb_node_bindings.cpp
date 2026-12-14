@@ -1243,15 +1243,17 @@ private:
     if (!catalog) {
       return env.Null();
     }
-    return CreateExternalForCatalog(env, catalog, client_context_holder);
+    std::string type_name = duckdb_catalog_get_type_name(catalog);
+    duckdb_destroy_catalog(&catalog);
+    // The name as looked up: c_str() ends it at the first null byte.
+    return CreateExternalForCatalog(env, std::move(type_name), catalog_name.c_str(), client_context_holder);
   }
 
   // DUCKDB_C_API const char *duckdb_catalog_get_type_name(duckdb_catalog catalog);
   // function catalog_get_type_name(catalog: Catalog): string
   Napi::Value catalog_get_type_name(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto catalog = GetCatalogFromExternal(env, info[0]);
-    return Napi::String::New(env, duckdb_catalog_get_type_name(catalog));
+    return Napi::String::New(env, GetCatalogHolderFromExternal(env, info[0])->type_name);
   }
 
   // DUCKDB_C_API duckdb_catalog_entry duckdb_catalog_get_entry(duckdb_catalog catalog, duckdb_client_context context, duckdb_catalog_entry_type entry_type, const char *schema_name, const char *entry_name);
@@ -1261,7 +1263,6 @@ private:
     auto catalog_holder_ptr = GetCatalogHolderFromExternal(env, info[0]);
     auto &client_context_holder = GetConnectedClientContextHolderFromExternal(env, info[1]);
     CheckCatalogMatchesClientContext(env, *catalog_holder_ptr, client_context_holder);
-    auto catalog = catalog_holder_ptr->catalog;
     auto context = client_context_holder->client_context;
     auto entry_type = GetUInt32FromNumber(env, info[2].As<Napi::Number>(), "entry_type");
     if (entry_type > DUCKDB_CATALOG_ENTRY_TYPE_DATABASE) {
@@ -1272,6 +1273,15 @@ private:
     if (schema_name.find('\0') != std::string::npos || entry_name.find('\0') != std::string::npos) {
       throw Napi::Error::New(env, "Catalog entry names must not contain null bytes");
     }
+    // The catalog may have been detached since; look it up again by name.
+    auto destroy_catalog = [](duckdb_catalog catalog) { duckdb_destroy_catalog(&catalog); };
+    std::unique_ptr<_duckdb_catalog, decltype(destroy_catalog)> current_catalog(
+      duckdb_client_context_get_catalog(context, catalog_holder_ptr->name.c_str()), destroy_catalog);
+    if (!current_catalog) {
+      throw Napi::Error::New(env, "Catalog \"" + catalog_holder_ptr->name +
+                            "\" not found; it may have been detached, or no transaction is active");
+    }
+    auto catalog = current_catalog.get();
     const char *unsupported_type_name = nullptr;
     switch (entry_type) {
       case DUCKDB_CATALOG_ENTRY_TYPE_INVALID:

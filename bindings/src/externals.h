@@ -332,13 +332,12 @@ inline const std::shared_ptr<duckdb_client_context_holder> &GetConnectedClientCo
 }
 
 // Keeps the client context the catalog came from, and through it the database.
+// Holds no catalog handle: catalog_get_entry looks the catalog up again by name
+// (see "Lifetime assumptions").
 struct duckdb_catalog_holder {
-  duckdb_catalog catalog;
+  std::string type_name;
+  std::string name;
   std::shared_ptr<duckdb_client_context_holder> client_context_holder;
-
-  ~duckdb_catalog_holder() {
-    duckdb_destroy_catalog(&catalog);
-  }
 };
 
 inline void FinalizeCatalogHolder(Napi::BasicEnv, duckdb_catalog_holder *catalog_holder_ptr) {
@@ -347,19 +346,17 @@ inline void FinalizeCatalogHolder(Napi::BasicEnv, duckdb_catalog_holder *catalog
 
 inline Napi::External<duckdb_catalog_holder> CreateExternalForCatalog(
   Napi::Env env,
-  duckdb_catalog catalog,
+  std::string type_name,
+  std::string name,
   std::shared_ptr<duckdb_client_context_holder> client_context_holder
 ) {
   return CreateExternal<duckdb_catalog_holder>(env, CatalogTypeTag,
-    new duckdb_catalog_holder { catalog, std::move(client_context_holder) }, FinalizeCatalogHolder);
+    new duckdb_catalog_holder { std::move(type_name), std::move(name), std::move(client_context_holder) },
+    FinalizeCatalogHolder);
 }
 
 inline duckdb_catalog_holder *GetCatalogHolderFromExternal(Napi::Env env, Napi::Value value) {
   return GetDataFromExternal<duckdb_catalog_holder>(env, CatalogTypeTag, value, "Invalid catalog argument");
-}
-
-inline duckdb_catalog GetCatalogFromExternal(Napi::Env env, Napi::Value value) {
-  return GetCatalogHolderFromExternal(env, value)->catalog;
 }
 
 // Null for a callback client context whose connection was not found.
@@ -1006,6 +1003,10 @@ inline duckdb_value GetValueFromExternal(Napi::Env env, Napi::Value value) {
 //   DatabaseInstance, and duckdb_close only drops the database wrapper's
 //   reference. So CheckClientContextConnected lets catalog lookups and entry
 //   reads through after close_sync while the connection is open.
+// - [silent, internal] A catalog handle holds a Catalog reference, which
+//   DETACH frees; a lookup by name pins the database for the lookup context's
+//   transaction (MetaTransaction::UseDatabase). So catalog_get_entry looks the
+//   catalog up again by name and uses that handle only within the call.
 
 // Shared by a vector from create_vector and the vectors taken from it, which
 // keep it alive.
