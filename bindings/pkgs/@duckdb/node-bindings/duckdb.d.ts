@@ -924,6 +924,13 @@ export function create_data_chunk(logical_types: readonly LogicalType[]): DataCh
 // not exposed: destroyed in finalizer
 
 // DUCKDB_C_API void duckdb_data_chunk_reset(duckdb_data_chunk chunk);
+/**
+ * Frees the strings in the chunk's vectors, which then read as empty strings
+ * until written. Vectors taken from the chunk before the reset stay usable.
+ *
+ * Throws for a callback's input chunk (a scalar function's input or a copy
+ * function's sink input), which DuckDB can't reset safely.
+ */
 export function data_chunk_reset(chunk: DataChunk): void;
 
 // DUCKDB_C_API idx_t duckdb_data_chunk_get_column_count(duckdb_data_chunk chunk);
@@ -1963,6 +1970,10 @@ export function list_vector_get_child(vector: Vector): Vector;
 export function list_vector_get_size(vector: Vector): number;
 
 // DUCKDB_C_API duckdb_state duckdb_list_vector_set_size(duckdb_vector vector, idx_t size);
+/**
+ * Child rows the list gains read as empty strings until written, including
+ * rows it had before shrinking.
+ */
 export function list_vector_set_size(vector: Vector, size: number): void;
 
 // DUCKDB_C_API duckdb_state duckdb_list_vector_reserve(duckdb_vector vector, idx_t required_capacity);
@@ -2005,12 +2016,20 @@ export function validity_set_row_valid(validity: Uint8Array, row_index: number):
 // DUCKDB_C_API sel_t *duckdb_selection_vector_get_data_ptr(duckdb_selection_vector sel);
 
 // ADDED
-/** 
- * Read a pointer from `array_buffer` at `pointer_offset`, then read and return `byte_count` bytes from that pointer.
- * 
- * Used to read from `duckdb_string_t`s with non-inlined data that are embedded in VARCHAR, BLOB, and BIT vectors.
+/**
+ * Returns a copy of the bytes of the `duckdb_string_t` at `row_index` of a
+ * VARCHAR, BLOB, BIT, BIGNUM or GEOMETRY vector, inlined or not, or null if
+ * the row is NULL.
+ *
+ * A row that was never written reads as an empty string: the addon zeroes
+ * the strings of chunks from `create_data_chunk`, vectors from
+ * `create_vector`, the rows `list_vector_set_size` adds, chunks after
+ * `data_chunk_reset`, and table and scalar function output before each call.
+ *
+ * Throws if the vector doesn't hold strings, or `row_index` is past the rows
+ * it holds (see `vector_get_data`).
  */
-export function get_data_from_pointer(array_buffer: ArrayBuffer, pointer_offset: number, byte_count: number): Uint8Array;
+export function vector_get_string_data(vector: Vector, row_index: number): Uint8Array | null;
 
 // ADDED
 /** 

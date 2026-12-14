@@ -57,34 +57,21 @@ function getUInt128(dataView: DataView, offset: number): bigint {
   return BigInt.asUintN(64, upper) << BigInt(64) | BigInt.asUintN(64, lower);
 }
 
-/**
- * Gets the bytes either in or referenced by a `duckdb_string_t`
- * that is at `ofset` of the given `DataView`.
- */
-function getStringBytes(dv: DataView, offset: number): Uint8Array {
-  const lengthInBytes = getUInt32(dv, offset);
-  if (lengthInBytes <= 12) {
-    return new Uint8Array(dv.buffer, dv.byteOffset + offset + 4, lengthInBytes);
-  } else {
-    return duckdb.get_data_from_pointer(dv.buffer as ArrayBuffer, dv.byteOffset + offset + 8, lengthInBytes);
+function getString(vector: duckdb.Vector, index: number): string {
+  return decoder.decode(getBuffer(vector, index));
+}
+
+function getBuffer(vector: duckdb.Vector, index: number): Buffer {
+  const bytes = duckdb.vector_get_string_data(vector, index);
+  if (!bytes) {
+    throw new Error(`string row ${index} is NULL`);
   }
+  return Buffer.from(bytes);
 }
 
 const decoder = new TextDecoder();
 
-/**
- * Gets the UTF-8 string either in or referenced by a `duckdb_string_t`
- * that is at `offset` of the given `DataView`.
- */
-function getString(dv: DataView, offset: number): string {
-  return decoder.decode(getStringBytes(dv, offset));
-}
-
-function getBuffer(dv: DataView, offset: number): Buffer {
-  return Buffer.from(getStringBytes(dv, offset));
-}
-
-export function getValue(logicalType: ExpectedLogicalType, validity: BigUint64Array | null, dv: DataView, index: number): any {
+export function getValue(logicalType: ExpectedLogicalType, validity: BigUint64Array | null, vector: duckdb.Vector, dv: DataView, index: number): any {
   if (!isValid(validity, index)) {
     return null;
   }
@@ -134,9 +121,9 @@ export function getValue(logicalType: ExpectedLogicalType, validity: BigUint64Ar
       return getUInt128(dv, index * 16);
 
     case duckdb.Type.VARCHAR:
-      return getString(dv, index * 16);
+      return getString(vector, index);
     case duckdb.Type.BLOB:
-      return getBuffer(dv, index * 16);
+      return getBuffer(vector, index);
 
     case duckdb.Type.DECIMAL:
       switch (logicalType.internalType) {
@@ -182,7 +169,7 @@ export function getValue(logicalType: ExpectedLogicalType, validity: BigUint64Ar
     // UNION
     
     case duckdb.Type.BIT:
-      return getBuffer(dv, index * 16);
+      return getBuffer(vector, index);
 
     case duckdb.Type.TIME_TZ:
       return getInt64(dv, index * 8);
@@ -190,7 +177,7 @@ export function getValue(logicalType: ExpectedLogicalType, validity: BigUint64Ar
       return getInt64(dv, index * 8);
 
     case duckdb.Type.BIGNUM:
-      return getBuffer(dv, index * 16);
+      return getBuffer(vector, index);
     
     case duckdb.Type.SQLNULL:
       return null;
@@ -202,7 +189,7 @@ export function getValue(logicalType: ExpectedLogicalType, validity: BigUint64Ar
       return getInt64(dv, index * 8);
     
     case duckdb.Type.GEOMETRY:
-      return getBuffer(dv, index * 16);
+      return getBuffer(vector, index);
     
     case duckdb.Type.TIMESTAMP_TZ_NS:
       return getInt64(dv, index * 8);

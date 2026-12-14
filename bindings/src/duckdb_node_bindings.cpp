@@ -441,7 +441,7 @@ public:
       InstanceMethod("validity_set_row_invalid", &DuckDBNodeAddon::validity_set_row_invalid),
       InstanceMethod("validity_set_row_valid", &DuckDBNodeAddon::validity_set_row_valid),
 
-      InstanceMethod("get_data_from_pointer", &DuckDBNodeAddon::get_data_from_pointer),
+      InstanceMethod("vector_get_string_data", &DuckDBNodeAddon::vector_get_string_data),
       InstanceMethod("copy_data_to_vector", &DuckDBNodeAddon::copy_data_to_vector),
       InstanceMethod("copy_data_to_vector_validity", &DuckDBNodeAddon::copy_data_to_vector_validity),
     });
@@ -1938,6 +1938,7 @@ private:
     if (!data_chunk) {
       throw Napi::Error::New(env, "Failed to create data chunk. One or more column types are not supported.");
     }
+    ZeroDataChunkStringData(data_chunk, duckdb_vector_size());
     return CreateExternalForCreatedDataChunk(env, data_chunk);
   }
 
@@ -1948,8 +1949,13 @@ private:
   // function data_chunk_reset(chunk: DataChunk): void
   Napi::Value data_chunk_reset(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto chunk = GetDataChunkFromExternal(env, info[0]);
-    duckdb_data_chunk_reset(chunk);
+    auto &data_chunk_holder = GetDataChunkHolderFromExternal(env, info[0]);
+    if (data_chunk_holder->input) {
+      throw Napi::Error::New(env, "Cannot reset a callback's input data chunk");
+    }
+    duckdb_data_chunk_reset(data_chunk_holder->chunk);
+    // The reset freed the strings; zeroed, their rows read as empty strings.
+    ZeroDataChunkStringData(data_chunk_holder->chunk, data_chunk_holder->row_capacity);
     return env.Undefined();
   }
 
@@ -5226,6 +5232,7 @@ private:
     if (!vector) {
       throw Napi::Error::New(env, "Failed to create vector");
     }
+    ZeroStringData(vector, 0, capacity);
     return CreateExternalForOwnedVector(env, vector, capacity);
   }
 
@@ -5330,7 +5337,10 @@ private:
     auto env = info.Env();
     auto vector = GetVectorFromExternal(env, info[0]);
     auto size = info[1].As<Napi::Number>().Uint32Value();
+    auto old_size = duckdb_list_vector_get_size(vector);
     duckdb_list_vector_set_size(vector, size);
+    // Rows the child gains are uninitialized.
+    ZeroStringData(duckdb_list_vector_get_child(vector), old_size, size);
     return env.Undefined();
   }
 
@@ -5459,15 +5469,19 @@ private:
   // TODO selection vector
 
   // ADDED
-  // function get_data_from_pointer(array_buffer: ArrayBuffer, pointer_offset: number, byte_count: number): Uint8Array
-  Napi::Value get_data_from_pointer(const Napi::CallbackInfo& info) {
+  // function vector_get_string_data(vector: Vector, row_index: number): Uint8Array | null
+  Napi::Value vector_get_string_data(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto data = reinterpret_cast<uint8_t*>(info[0].As<Napi::ArrayBuffer>().Data());
-    auto pointer_offset = info[1].As<Napi::Number>().Uint32Value();
-    auto byte_count = info[2].As<Napi::Number>().Uint32Value();
-    auto pointer_pointer = reinterpret_cast<uint8_t**>(data + pointer_offset);
-    auto pointer = *pointer_pointer;
-    return Napi::Buffer<uint8_t>::NewOrCopy(env, pointer, byte_count);
+    auto row_index = info[1].As<Napi::Number>().Uint32Value();
+    auto vector = GetStringVectorRowFromExternal(env, info[0], row_index);
+    // A NULL row's string_t may never have been written.
+    auto validity = duckdb_vector_get_validity(vector);
+    if (validity && !duckdb_validity_row_is_valid(validity, row_index)) {
+      return env.Null();
+    }
+    auto string = &reinterpret_cast<duckdb_string_t*>(duckdb_vector_get_data(vector))[row_index];
+    auto data = reinterpret_cast<const uint8_t*>(duckdb_string_t_data(string));
+    return Napi::Buffer<uint8_t>::NewOrCopy(env, const_cast<uint8_t*>(data), duckdb_string_t_length(*string));
   }
 
   // ADDED

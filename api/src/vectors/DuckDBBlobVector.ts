@@ -65,9 +65,16 @@ export class DuckDBBlobVector extends DuckDBVector<DuckDBBlobValue> {
     if (cachedItem !== undefined) {
       return cachedItem;
     }
-    return this.validity.itemValid(itemIndex)
-      ? new DuckDBBlobValue(getBuffer(this.dataView, itemIndex * 16))
-      : null;
+    if (!this.validity.itemValid(itemIndex)) {
+      return null;
+    }
+    const bytes = getBuffer(
+      this.dataView,
+      itemIndex * 16,
+      this.vector,
+      this.itemOffset + itemIndex
+    );
+    return bytes ? new DuckDBBlobValue(bytes) : null;
   }
   /**
    * Returns the raw bytes for the item at `itemIndex`, or null if the item
@@ -84,7 +91,12 @@ export class DuckDBBlobVector extends DuckDBVector<DuckDBBlobValue> {
       return cachedItem?.bytes ?? null;
     }
     return this.validity.itemValid(itemIndex)
-      ? getStringBytes(this.dataView, itemIndex * 16)
+      ? getStringBytes(
+          this.dataView,
+          itemIndex * 16,
+          this.vector,
+          this.itemOffset + itemIndex
+        )
       : null;
   }
   public override setItem(itemIndex: number, value: DuckDBBlobValue | null) {

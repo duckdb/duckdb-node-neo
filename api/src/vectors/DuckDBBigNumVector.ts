@@ -66,7 +66,12 @@ export class DuckDBBigNumVector extends DuckDBVector<bigint> {
     if (!this.validity.itemValid(itemIndex)) {
       return null;
     }
-    const bytes = getStringBytes(this.dataView, itemIndex * 16);
+    const bytes = getStringBytes(
+      this.dataView,
+      itemIndex * 16,
+      this.vector,
+      this.itemOffset + itemIndex
+    );
     return bytes ? getBigNumFromBytes(bytes) : null;
   }
   public override setItem(itemIndex: number, value: bigint | null) {

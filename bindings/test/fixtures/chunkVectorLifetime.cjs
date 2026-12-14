@@ -47,15 +47,7 @@ function writeAndCheck(label, vector, count, value) {
 }
 
 function readString(vector, row) {
-  const data = duckdb.vector_get_data(vector, (row + 1) * 16);
-  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
-  const offset = row * 16;
-  const length = view.getUint32(offset, true);
-  const bytes =
-    length <= 12
-      ? new Uint8Array(data.buffer, data.byteOffset + offset + 4, length)
-      : duckdb.get_data_from_pointer(data.buffer, data.byteOffset + offset + 8, length);
-  return Buffer.from(bytes).toString('utf8');
+  return Buffer.from(duckdb.vector_get_string_data(vector, row)).toString('utf8');
 }
 
 const integerType = () => duckdb.create_logical_type(duckdb.Type.INTEGER);

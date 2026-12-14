@@ -109,11 +109,12 @@ struct ScalarFunctionMainCallbackTraits {
     DuckDBCallbackScope callback_scope;
     // DuckDB's flattened input may hold only its rows; the output holds as many.
     auto input_size = duckdb_data_chunk_get_size(payload.input);
+    ZeroStringData(payload.output, 0, input_size);
     callback.Call(
       env.Undefined(),
       {
         CreateExternalForScalarFunctionInfo(env, payload.info, callback_scope),
-        CreateExternalForCallbackDataChunk(env, payload.input, input_size, callback_scope),
+        CreateExternalForCallbackDataChunk(env, payload.input, input_size, true, callback_scope),
         CreateExternalForCallbackVector(env, payload.output, input_size, callback_scope)
       }
     );

@@ -4,6 +4,7 @@
 #include "duckdb.h"
 #include "type_tags.h"
 #include <cstdint>
+#include <cstring>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -472,6 +473,9 @@ struct duckdb_data_chunk_holder {
   idx_t row_capacity;
   // Null unless passed to a callback.
   std::shared_ptr<duckdb_callback_scope> scope;
+  // A callback's input, which data_chunk_reset refuses: DuckDB's reset drops
+  // the buffers of columns that only reference other data.
+  bool input = false;
 
   ~duckdb_data_chunk_holder() {
     if (owned) {
@@ -486,7 +490,7 @@ inline Napi::External<std::shared_ptr<duckdb_data_chunk_holder>> CreateExternalF
   idx_t row_capacity
 ) {
   return CreateExternalForSharedHolder(env, DataChunkTypeTag, std::shared_ptr<duckdb_data_chunk_holder>(
-    new duckdb_data_chunk_holder { chunk, true, row_capacity, nullptr }));
+    new duckdb_data_chunk_holder { chunk, true, row_capacity, nullptr, false }));
 }
 
 // A chunk created by this addon, which holds duckdb_vector_size() rows.
@@ -503,10 +507,11 @@ inline Napi::External<std::shared_ptr<duckdb_data_chunk_holder>> CreateExternalF
   Napi::Env env,
   duckdb_data_chunk chunk,
   idx_t row_capacity,
+  bool input,
   const DuckDBCallbackScope &callback_scope
 ) {
   return CreateExternalForSharedHolder(env, CallbackDataChunkTypeTag, std::shared_ptr<duckdb_data_chunk_holder>(
-    new duckdb_data_chunk_holder { chunk, false, row_capacity, callback_scope.scope }));
+    new duckdb_data_chunk_holder { chunk, false, row_capacity, callback_scope.scope, input }));
 }
 
 // Throws if the chunk was passed to a callback that has returned.
@@ -1082,6 +1087,55 @@ inline bool LayoutsMatch(duckdb_logical_type a, duckdb_logical_type b) {
     }
     default:
       return true;
+  }
+}
+
+// Zeroes the string_t entries of rows [begin, end) of a vector of the given
+// type, and of the struct and array children under those rows, so that they
+// read as empty strings instead of pointing at uninitialized or freed memory.
+// List children have rows of their own, zeroed as the list grows.
+inline void ZeroStringData(duckdb_vector vector, duckdb_logical_type logical_type, idx_t begin, idx_t end) {
+  if (!vector || begin >= end) {
+    return;
+  }
+  auto type_id = duckdb_get_type_id(logical_type);
+  if (IsStringType(type_id)) {
+    auto data = reinterpret_cast<duckdb_string_t *>(duckdb_vector_get_data(vector));
+    if (data) {
+      memset(data + begin, 0, (end - begin) * sizeof(duckdb_string_t));
+    }
+    return;
+  }
+  if (type_id == DUCKDB_TYPE_ARRAY) {
+    auto array_size = duckdb_array_type_array_size(logical_type);
+    OwnedLogicalType child_type(duckdb_array_type_child_type(logical_type));
+    ZeroStringData(duckdb_array_vector_get_child(vector), child_type.type,
+      SaturatingMultiply(begin, array_size), SaturatingMultiply(end, array_size));
+    return;
+  }
+  // STRUCT, UNION and VARIANT are stored as structs.
+  auto child_count = duckdb_struct_type_child_count(logical_type);
+  for (idx_t i = 0; i < child_count; i++) {
+    OwnedLogicalType child_type(duckdb_struct_type_child_type(logical_type, i));
+    if (child_type.type) {
+      ZeroStringData(duckdb_struct_vector_get_child(vector, i), child_type.type, begin, end);
+    }
+  }
+}
+
+inline void ZeroStringData(duckdb_vector vector, idx_t begin, idx_t end) {
+  if (!vector || begin >= end) {
+    return;
+  }
+  OwnedLogicalType logical_type(duckdb_vector_get_column_type(vector));
+  ZeroStringData(vector, logical_type.type, begin, end);
+}
+
+// Zeroes the string_t entries of the first row_count rows of every column.
+inline void ZeroDataChunkStringData(duckdb_data_chunk chunk, idx_t row_count) {
+  auto column_count = duckdb_data_chunk_get_column_count(chunk);
+  for (idx_t i = 0; i < column_count; i++) {
+    ZeroStringData(duckdb_data_chunk_get_vector(chunk, i), 0, row_count);
   }
 }
 

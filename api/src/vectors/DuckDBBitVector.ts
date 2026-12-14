@@ -67,10 +67,15 @@ export class DuckDBBitVector extends DuckDBVector<DuckDBBitValue> {
     if (!this.validity.itemValid(itemIndex)) {
       return null;
     }
-    // getBuffer rather than getStringBytes: the latter returns a view into the
-    // vector's memory for payloads of twelve bytes or fewer, and the value it is
-    // handed to keeps that reference, so it would dangle once the vector goes.
-    const bytes = getBuffer(this.dataView, itemIndex * 16);
+    // getBuffer rather than getStringBytes: the latter returns a view into a
+    // copy of the vector's data for payloads of twelve bytes or fewer, and the
+    // value it is handed to would keep that whole copy alive.
+    const bytes = getBuffer(
+      this.dataView,
+      itemIndex * 16,
+      this.vector,
+      this.itemOffset + itemIndex
+    );
     return bytes ? new DuckDBBitValue(bytes) : null;
   }
   public override setItem(itemIndex: number, value: DuckDBBitValue | null) {
