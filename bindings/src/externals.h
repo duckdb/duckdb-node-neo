@@ -471,6 +471,8 @@ struct duckdb_data_chunk_holder {
   bool owned;
   // The rows every vector of the chunk is known to hold.
   idx_t row_capacity;
+  // The rows they hold after data_chunk_reset, which becomes row_capacity.
+  idx_t reset_row_capacity;
   // Null unless passed to a callback.
   std::shared_ptr<duckdb_callback_scope> scope;
   // A callback's input, which data_chunk_reset refuses: DuckDB's reset drops
@@ -487,20 +489,35 @@ struct duckdb_data_chunk_holder {
 inline Napi::External<std::shared_ptr<duckdb_data_chunk_holder>> CreateExternalForDataChunk(
   Napi::Env env,
   duckdb_data_chunk chunk,
-  idx_t row_capacity
+  idx_t row_capacity,
+  idx_t reset_row_capacity
 ) {
   return CreateExternalForSharedHolder(env, DataChunkTypeTag, std::shared_ptr<duckdb_data_chunk_holder>(
-    new duckdb_data_chunk_holder { chunk, true, row_capacity, nullptr, false }));
+    new duckdb_data_chunk_holder { chunk, true, row_capacity, reset_row_capacity, nullptr, false }));
 }
 
 // A chunk created by this addon, which holds duckdb_vector_size() rows.
 inline Napi::External<std::shared_ptr<duckdb_data_chunk_holder>> CreateExternalForCreatedDataChunk(Napi::Env env, duckdb_data_chunk chunk) {
-  return CreateExternalForDataChunk(env, chunk, duckdb_vector_size());
+  return CreateExternalForDataChunk(env, chunk, duckdb_vector_size(), duckdb_vector_size());
 }
 
-// A chunk DuckDB filled, whose vectors are known to hold only its rows.
-inline Napi::External<std::shared_ptr<duckdb_data_chunk_holder>> CreateExternalForFilledDataChunk(Napi::Env env, duckdb_data_chunk chunk) {
-  return CreateExternalForDataChunk(env, chunk, duckdb_data_chunk_get_size(chunk));
+// A chunk of a materialized result, whose vectors are known to hold only its
+// rows, and duckdb_vector_size() rows after a reset.
+inline Napi::External<std::shared_ptr<duckdb_data_chunk_holder>> CreateExternalForMaterializedDataChunk(
+  Napi::Env env,
+  duckdb_data_chunk chunk
+) {
+  return CreateExternalForDataChunk(env, chunk, duckdb_data_chunk_get_size(chunk), duckdb_vector_size());
+}
+
+// A chunk of a streaming result, whose vectors hold only its rows, even after
+// a reset: DuckDB allocates no more.
+inline Napi::External<std::shared_ptr<duckdb_data_chunk_holder>> CreateExternalForStreamedDataChunk(
+  Napi::Env env,
+  duckdb_data_chunk chunk
+) {
+  auto row_count = duckdb_data_chunk_get_size(chunk);
+  return CreateExternalForDataChunk(env, chunk, row_count, row_count);
 }
 
 inline Napi::External<std::shared_ptr<duckdb_data_chunk_holder>> CreateExternalForCallbackDataChunk(
@@ -511,7 +528,7 @@ inline Napi::External<std::shared_ptr<duckdb_data_chunk_holder>> CreateExternalF
   const DuckDBCallbackScope &callback_scope
 ) {
   return CreateExternalForSharedHolder(env, CallbackDataChunkTypeTag, std::shared_ptr<duckdb_data_chunk_holder>(
-    new duckdb_data_chunk_holder { chunk, false, row_capacity, callback_scope.scope, input }));
+    new duckdb_data_chunk_holder { chunk, false, row_capacity, row_capacity, callback_scope.scope, input }));
 }
 
 // Throws if the chunk was passed to a callback that has returned.

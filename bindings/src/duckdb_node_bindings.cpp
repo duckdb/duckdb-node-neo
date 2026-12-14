@@ -1954,6 +1954,9 @@ private:
       throw Napi::Error::New(env, "Cannot reset a callback's input data chunk");
     }
     duckdb_data_chunk_reset(data_chunk_holder->chunk);
+    // Vectors taken from now on get the restored capacity; ones taken before
+    // keep the bound they were given.
+    data_chunk_holder->row_capacity = data_chunk_holder->reset_row_capacity;
     // The reset freed the strings; zeroed, their rows read as empty strings.
     ZeroDataChunkStringData(data_chunk_holder->chunk, data_chunk_holder->row_capacity);
     return env.Undefined();
@@ -3544,7 +3547,7 @@ private:
     if (!chunk) {
       throw Napi::Error::New(env, "Failed to get data chunk. Only supported for materialized results.");
     }
-    return CreateExternalForFilledDataChunk(env, chunk);
+    return CreateExternalForMaterializedDataChunk(env, chunk);
   }
 
   // DUCKDB_C_API bool duckdb_result_is_streaming(duckdb_result result);

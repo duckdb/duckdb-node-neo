@@ -1,6 +1,8 @@
+import duckdb from '@duckdb/node-bindings';
 import { expect, test } from 'vitest';
 import {
   ANY,
+  DuckDBConnection,
   DuckDBDataChunk,
   INTEGER,
   LIST,
@@ -63,4 +65,40 @@ test('reset gives the chunk new column vectors', () => {
     'short',
     longString,
   ]);
+});
+
+test('a reset chunk from a materialized result refills past the rows it had', async () => {
+  const connection = await DuckDBConnection.create();
+  const sql = 'select range::INTEGER as i from range(5)';
+  for (const chunk of [
+    await (await connection.run(sql)).fetchChunk(),
+    (await connection.run(sql)).getChunk(0),
+  ]) {
+    if (!chunk) throw new Error('no chunk');
+    chunk.reset();
+    chunk.rowCount = 10;
+    chunk.setColumnValues(0, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(chunk.getColumnValues(0)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    const values = Array.from({ length: duckdb.vector_size() }, (_, i) => i);
+    chunk.rowCount = values.length;
+    chunk.setColumnValues(0, values);
+    expect(chunk.getColumnValues(0)).toEqual(values);
+  }
+  connection.disconnectSync();
+});
+
+test('a reset chunk from a streaming result refills only the rows it had', async () => {
+  const connection = await DuckDBConnection.create();
+  const chunk = await (
+    await connection.stream('select range::INTEGER as i from range(5)')
+  ).fetchChunk();
+  if (!chunk) throw new Error('no chunk');
+  chunk.reset();
+  chunk.rowCount = 5;
+  chunk.setColumnValues(0, [5, 6, 7, 8, 9]);
+  expect(chunk.getColumnValues(0)).toEqual([5, 6, 7, 8, 9]);
+  chunk.reset();
+  chunk.rowCount = 10;
+  expect(chunk.rowCount).toBe(0);
+  connection.disconnectSync();
 });

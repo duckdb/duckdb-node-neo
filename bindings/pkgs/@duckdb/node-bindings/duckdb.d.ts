@@ -926,7 +926,8 @@ export function create_data_chunk(logical_types: readonly LogicalType[]): DataCh
 // DUCKDB_C_API void duckdb_data_chunk_reset(duckdb_data_chunk chunk);
 /**
  * Frees the strings in the chunk's vectors, which then read as empty strings
- * until written. Vectors taken from the chunk before the reset stay usable.
+ * until written. Vectors taken before the reset stay usable, with their old
+ * bound (see `vector_get_data`).
  *
  * Throws for a callback's input chunk (a scalar function's input or a copy
  * function's sink input), which DuckDB can't reset safely.
@@ -1927,9 +1928,10 @@ export function vector_get_column_type(vector: Vector): LogicalType;
  * Throws if `byte_count` is more than the vector holds. A vector holds
  * `create_vector`'s capacity (one row after `vector_reference_value`);
  * `duckdb_vector_size()` rows in a `create_data_chunk` chunk or a table
- * function's output; the chunk's size in other chunks; the input's size in a
- * scalar function's output; its parent's rows in a struct child, times the
- * array size in an array child; and the list's size in a list child.
+ * function's output; in other chunks, the chunk's size when received, or
+ * `duckdb_vector_size()` rows after a reset unless streamed; the input's size
+ * in a scalar function's output; its parent's rows in a struct child, times
+ * the array size in an array child; and the list's size in a list child.
  */
 export function vector_get_data(vector: Vector, byte_count: number): Uint8Array;
 
