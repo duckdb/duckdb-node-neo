@@ -33,17 +33,17 @@ export class DuckDBCatalog {
   /**
    * Looks up an entry and copies its name and type into a metadata snapshot.
    *
-   * Call only within the transaction in which this catalog was acquired,
-   * while its database remains attached and its connection remains open.
-   * Throws if the connection is disconnected; the transaction and attachment
-   * are not checked.
+   * Each lookup finds this catalog by name again, so it uses whichever
+   * database is attached under that name now. Throws if the connection is
+   * disconnected, if no transaction is active, or if no catalog has the name,
+   * such as after DETACH.
    *
-   * For a catalog acquired from a scalar or table function callback's client
-   * context, perform lookups synchronously within that same callback. Store
-   * returned entry snapshots in bind data for use in later callbacks.
+   * For a catalog from a scalar or table function callback's client context,
+   * look up synchronously within that callback. Store returned snapshots in
+   * bind data for later callbacks.
    *
-   * Returns null if the schema or entry does not exist. Returned snapshots
-   * remain readable after the lookup scope ends and do not track later changes.
+   * Returns null if the schema or entry does not exist. Snapshots stay
+   * readable afterward and do not track later changes.
    */
   public getEntry(
     type: CatalogEntryType,
