@@ -2171,14 +2171,12 @@ private:
     auto env = info.Env();
     auto file_system_holder = GetFileSystemHolderFromExternal(env, info[0]);
     auto file_system = file_system_holder->file_system;
-    auto &connection_holder = file_system_holder->client_context_holder->connection_holder;
-    if (connection_holder) {
-      if (connection_holder->disconnected) {
-        throw Napi::Error::New(env, "Connection disconnected");
-      }
-      if (connection_holder->database_holder->closed) {
-        throw Napi::Error::New(env, "Instance closed");
-      }
+    auto &client_context_holder = *file_system_holder->client_context_holder;
+    CheckClientContextConnected(env, client_context_holder);
+    // close_sync closes every file handle, so none may be opened after it.
+    auto database_holder_ptr = GetDatabaseHolderOfClientContext(client_context_holder);
+    if (database_holder_ptr && database_holder_ptr->closed) {
+      throw Napi::Error::New(env, "Instance closed");
     }
     std::string path = info[1].As<Napi::String>();
     if (path.find('\0') != std::string::npos) {

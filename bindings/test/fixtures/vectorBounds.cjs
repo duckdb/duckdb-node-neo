@@ -65,7 +65,7 @@ const scenarios = {
     expectThrows(
       'lookup through another instance',
       () => duckdb.catalog_get_entry(catalogA, contextB, duckdb.CatalogEntryType.TABLE, 'main', 't'),
-      'Instance closed',
+      'Catalog belongs to a different instance than the client context',
     );
     duckdb.disconnect_sync(connB);
     duckdb.close_sync(dbB);

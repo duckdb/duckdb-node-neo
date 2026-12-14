@@ -384,7 +384,8 @@ export interface FileOpenOptions {
 /**
  * file_system_open_sync throws "Connection disconnected" once the connection of its
  * client context is disconnected, and "Instance closed" once its database is
- * closed. Unchecked if its client context is (see ClientContext).
+ * closed. Unchecked for a callback client context whose connection wasn't
+ * found (see ClientContext).
  */
 export interface FileSystem {
   __duckdb_type: 'duckdb_file_system';
@@ -705,10 +706,10 @@ export function catalog_get_type_name(catalog: Catalog): string;
 
 // DUCKDB_C_API duckdb_catalog_entry duckdb_catalog_get_entry(duckdb_catalog catalog, duckdb_client_context context, duckdb_catalog_entry_type entry_type, const char *schema_name, const char *entry_name);
 /**
- * Throws if the catalog's instance is closed, or `context` belongs to
- * another instance. If either instance is unknown (a callback client
- * context whose connection wasn't found), only the client context the
- * catalog came from is accepted.
+ * Throws if `context` belongs to another instance than the catalog. If
+ * either instance is unknown (a callback client context whose connection
+ * wasn't found), only the client context the catalog came from is
+ * accepted.
  */
 export function catalog_get_entry(catalog: Catalog, context: ClientContext, entry_type: CatalogEntryType, schema_name: string, entry_name: string): CatalogEntry | null;
 // DUCKDB_C_API void duckdb_destroy_catalog(duckdb_catalog *catalog);
