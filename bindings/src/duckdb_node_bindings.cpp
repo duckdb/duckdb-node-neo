@@ -1307,31 +1307,32 @@ private:
     if (!entry) {
       return env.Null();
     }
-    return CreateExternalForCatalogEntry(env, entry, client_context_holder);
+    // The name as DuckDB returns it, up to the first null byte.
+    std::string name = duckdb_catalog_entry_get_name(entry);
+    auto type = duckdb_catalog_entry_get_type(entry);
+    duckdb_destroy_catalog_entry(&entry);
+    return CreateExternalForCatalogEntry(env, std::move(name), type);
   }
 
   // DUCKDB_C_API void duckdb_destroy_catalog(duckdb_catalog *catalog);
   // not exposed: destroyed in finalizer
 
-  // Entry accessors borrow transaction-owned data; COMMIT or ROLLBACK can't be detected.
   // DUCKDB_C_API duckdb_catalog_entry_type duckdb_catalog_entry_get_type(duckdb_catalog_entry entry);
   // function catalog_entry_get_type(entry: CatalogEntry): CatalogEntryType
   Napi::Value catalog_entry_get_type(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto entry = GetCatalogEntryFromExternal(env, info[0]);
-    return Napi::Number::New(env, duckdb_catalog_entry_get_type(entry));
+    return Napi::Number::New(env, GetCatalogEntryHolderFromExternal(env, info[0])->type);
   }
 
   // DUCKDB_C_API const char *duckdb_catalog_entry_get_name(duckdb_catalog_entry entry);
   // function catalog_entry_get_name(entry: CatalogEntry): string
   Napi::Value catalog_entry_get_name(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto entry = GetCatalogEntryFromExternal(env, info[0]);
-    return Napi::String::New(env, duckdb_catalog_entry_get_name(entry));
+    return Napi::String::New(env, GetCatalogEntryHolderFromExternal(env, info[0])->name);
   }
 
   // DUCKDB_C_API void duckdb_destroy_catalog_entry(duckdb_catalog_entry *entry);
-  // not exposed: destroyed in finalizer
+  // not exposed: destroyed in catalog_get_entry
 
   // DUCKDB_C_API duckdb_config_option duckdb_create_config_option(void);
   // function create_config_option(): ConfigOption
