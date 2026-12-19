@@ -4,8 +4,8 @@ import { fileURLToPath } from 'node:url';
 import { expect, suite, test } from 'vitest';
 import { withConnection } from './utils/withConnection';
 
-// Without the checks these scenarios read freed memory, so they run in a child
-// process, which checks each result itself.
+// Without the snapshot these scenarios read freed memory, so they run in a
+// child process, which checks each result itself.
 
 const fixturePath = fileURLToPath(
   new URL('./fixtures/catalogEntryLifetime.cjs', import.meta.url),
@@ -73,17 +73,21 @@ function expectEntryReads(entry: duckdb.CatalogEntry) {
   expect(duckdb.catalog_entry_get_type(entry)).toBe(duckdb.CatalogEntryType.TABLE);
 }
 
-function expectEntryThrows(entry: duckdb.CatalogEntry, message: string) {
-  expect(() => duckdb.catalog_entry_get_name(entry)).toThrowError(message);
-  expect(() => duckdb.catalog_entry_get_type(entry)).toThrowError(message);
-}
-
 suite('catalog entry lifetime', () => {
-  suite('reads after the instance is gone', () => {
-    test('throw once the connection disconnects and the instance closes, even after its memory is reused', async () => {
+  suite('reads return the snapshot after the entry is freed', () => {
+    test('by DROP from another connection after commit', async () => {
+      await expectSurvives('dropped');
+    }, testTimeoutMs);
+    test('by ALTER ... RENAME from another connection after commit', async () => {
+      await expectSurvives('renamed');
+    }, testTimeoutMs);
+    test('by DETACH from another connection after commit', async () => {
+      await expectSurvives('detached');
+    }, testTimeoutMs);
+    test('by disconnecting and closing the instance', async () => {
       await expectSurvives('closed_then_reused');
     }, testTimeoutMs);
-    test('still read the entry when only the instance and connection handles are collected', async () => {
+    test('by collecting the instance and connection handles', async () => {
       await expectSurvives('instance_handles_collected');
     }, testTimeoutMs);
   });
@@ -95,46 +99,25 @@ suite('catalog entry lifetime', () => {
     });
   });
 
-  test('reads keep working after the instance closes while the connection is open', async () => {
+  test('reads return the snapshot after the instance closes and the connection disconnects', async () => {
     await withTable(async (connection, db) => {
       const entry = await lookUpTableThrough(connection);
       duckdb.close_sync(db);
       expectEntryReads(entry);
       duckdb.disconnect_sync(connection);
-      expectEntryThrows(entry, 'Connection disconnected');
+      expectEntryReads(entry);
     });
   });
 
-  test('reads throw once the connection disconnects', async () => {
+  test('reads return the snapshot after the connection disconnects', async () => {
     await withTable(async (connection) => {
       const entry = await lookUpTableThrough(connection);
       duckdb.disconnect_sync(connection);
-      expectEntryThrows(entry, 'Connection disconnected');
+      expectEntryReads(entry);
     });
   });
 
-  test("reads check the connection looked up through, not the catalog's", async () => {
-    await withTable(async (connection, db) => {
-      const other = await duckdb.connect(db);
-      try {
-        await duckdb.query(connection, 'BEGIN TRANSACTION');
-        await duckdb.query(other, 'BEGIN TRANSACTION');
-        const catalog = duckdb.client_context_get_catalog(
-          duckdb.connection_get_client_context(connection),
-          'memory',
-        )!;
-        const entry = lookUpTable(catalog, duckdb.connection_get_client_context(other));
-        duckdb.disconnect_sync(connection);
-        expectEntryReads(entry);
-        duckdb.disconnect_sync(other);
-        expectEntryThrows(entry, 'Connection disconnected');
-      } finally {
-        duckdb.disconnect_sync(other);
-      }
-    });
-  });
-
-  test('an entry from a callback client context throws once the connection running the query disconnects', async () => {
+  test('an entry from a callback client context returns the snapshot after the query ends', async () => {
     await withTable(async (connection, db) => {
       const entries: duckdb.CatalogEntry[] = [];
       const scalarFunction = duckdb.create_scalar_function();
@@ -151,10 +134,11 @@ suite('catalog entry lifetime', () => {
       duckdb.destroy_scalar_function_sync(scalarFunction);
       await duckdb.query(connection, 'SELECT lookup() WHERE false');
       expect(entries).toHaveLength(1);
+      expectEntryReads(entries[0]);
       duckdb.disconnect_sync(connection);
-      expectEntryThrows(entries[0], 'Connection disconnected');
+      expectEntryReads(entries[0]);
       duckdb.close_sync(db);
-      expectEntryThrows(entries[0], 'Connection disconnected');
+      expectEntryReads(entries[0]);
     });
   });
 });

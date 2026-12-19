@@ -386,14 +386,11 @@ inline void CheckCatalogMatchesClientContext(
   }
 }
 
-// Keeps the client context the entry was looked up through.
+// A copy of the entry's name and type, taken at lookup. Holds no entry handle
+// (see "Lifetime assumptions").
 struct duckdb_catalog_entry_holder {
-  duckdb_catalog_entry entry;
-  std::shared_ptr<duckdb_client_context_holder> client_context_holder;
-
-  ~duckdb_catalog_entry_holder() {
-    duckdb_destroy_catalog_entry(&entry);
-  }
+  std::string name;
+  duckdb_catalog_entry_type type;
 };
 
 inline void FinalizeCatalogEntryHolder(Napi::BasicEnv, duckdb_catalog_entry_holder *catalog_entry_holder_ptr) {
@@ -402,18 +399,16 @@ inline void FinalizeCatalogEntryHolder(Napi::BasicEnv, duckdb_catalog_entry_hold
 
 inline Napi::External<duckdb_catalog_entry_holder> CreateExternalForCatalogEntry(
   Napi::Env env,
-  duckdb_catalog_entry entry,
-  std::shared_ptr<duckdb_client_context_holder> client_context_holder
+  std::string name,
+  duckdb_catalog_entry_type type
 ) {
   return CreateExternal<duckdb_catalog_entry_holder>(env, CatalogEntryTypeTag,
-    new duckdb_catalog_entry_holder { entry, std::move(client_context_holder) }, FinalizeCatalogEntryHolder);
+    new duckdb_catalog_entry_holder { std::move(name), type }, FinalizeCatalogEntryHolder);
 }
 
-inline duckdb_catalog_entry GetCatalogEntryFromExternal(Napi::Env env, Napi::Value value) {
-  auto catalog_entry_holder_ptr = GetDataFromExternal<duckdb_catalog_entry_holder>(
+inline duckdb_catalog_entry_holder *GetCatalogEntryHolderFromExternal(Napi::Env env, Napi::Value value) {
+  return GetDataFromExternal<duckdb_catalog_entry_holder>(
     env, CatalogEntryTypeTag, value, "Invalid catalog entry argument");
-  CheckClientContextConnected(env, *catalog_entry_holder_ptr->client_context_holder);
-  return catalog_entry_holder_ptr->entry;
 }
 
 // The database a function was registered through, for finding the connection of
@@ -1001,12 +996,18 @@ inline duckdb_value GetValueFromExternal(Napi::Env env, Napi::Value value) {
 // Tagged as above.
 // - [silent, internal] A ClientContext holds a shared_ptr to its
 //   DatabaseInstance, and duckdb_close only drops the database wrapper's
-//   reference. So CheckClientContextConnected lets catalog lookups and entry
-//   reads through after close_sync while the connection is open.
+//   reference. So CheckClientContextConnected lets catalog lookups through
+//   after close_sync while the connection is open.
 // - [silent, internal] A catalog handle holds a Catalog reference, which
 //   DETACH frees; a lookup by name pins the database for the lookup context's
 //   transaction (MetaTransaction::UseDatabase). So catalog_get_entry looks the
 //   catalog up again by name and uses that handle only within the call.
+// - [silent, internal] A catalog entry handle holds a CatalogEntry reference,
+//   which a committed DROP, ALTER or DETACH frees once the lookup's transaction
+//   has ended. So catalog_get_entry copies the entry's name and type and
+//   destroys the handle at once; the only C API entry accessors (2.0.1) are
+//   name and type. A future accessor that needs the live entry needs its own
+//   design.
 
 // Shared by a vector from create_vector and the vectors taken from it, which
 // keep it alive.
