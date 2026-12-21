@@ -3,12 +3,16 @@
 Working notes for migrating Node Neo to the C API that ships with DuckDB 2.0. Nothing here
 is a commitment; this is the fact-finding pass that a migration plan gets built on.
 
-Sources, as of 2026-11-21 (first surveyed 2026-09-05, and refreshed 2026-10-10 against the
-`v2.0-cyanoptera` branch before 2.0 shipped):
+Sources, as of 2026-12-21 (first surveyed 2026-09-05, refreshed 2026-10-10 against the
+`v2.0-cyanoptera` branch before 2.0 shipped, and 2026-11-21 against 2.0.1):
 
 - `duckdb_v2.h` at the [`v2.0.1`](https://github.com/duckdb/duckdb/tree/v2.0.1) tag (`8d78114`) —
-  641 functions, 620 of them behind `DUCKDB_V2_API_ALLOW_UNSTABLE`. The branch tip on 2026-11-20
-  (`b3a028e`) has the same header, so nothing further is queued for the next patch release yet.
+  641 functions, 620 of them behind `DUCKDB_V2_API_ALLOW_UNSTABLE`. The branch tip on 2026-12-15
+  (`a4c9c37`), 182 commits later, has the same `duckdb.h` and `duckdb_v2.h`, so nothing is queued
+  for the next patch release's C API yet.
+- `duckdb_v2.h` at `main` commit `e8bb5f7` (2026-12-16), the 2.1.0 alpha that duckdb-rs pins — a
+  look ahead at the next minor release; see
+  [duckdb-rs as a look ahead](#duckdb-rs-as-a-look-ahead-at-21).
 - `duckdb.h` at the same tag — the V1 surface in 2.0.1, and what `bindings/libduckdb/` builds
   against since the 2.0.1 upgrade.
 - `duckdb.h` at `v1.5.6` — the last V1 surface before 2.0, kept as the baseline for what 2.0 did to
@@ -97,7 +101,9 @@ One inconsistency: the 21 functions 2.0.1 added — stats callbacks for scalar, 
 functions, and four `stats_*` accessors — came from `main` with `stable v2.0.0` lifecycle entries,
 which the backport kept. They are the only V2 declarations *outside* the switch. Without it they
 compile in, but cannot be used, since nothing that creates a function to attach them to is
-declared. Worth raising upstream: v2.0.0 has no such functions, stable or not.
+declared. Worth raising upstream: v2.0.0 has no such functions, stable or not. On `main` it is
+already settled the other way: at `e8bb5f7` all 959 V2 functions, the stats ones included, are
+behind the switch.
 
 **V1 keeps compiling in 2.0, but the clock is now running.** Comparing the last V1 header before
 2.0 (1.5.6) with 2.0.1's — the release confirmed what the October branch showed: zero functions
@@ -196,6 +202,42 @@ tarballs still do not have it. As a C++ N-API addon we are its natural consumer 
 
 ## What changed between surveys
 
+### 2.0.1, 2026-11-21 to 2026-12-21
+
+Nothing changed in 2.0.x. The bindings still build against 2.0.1, whose headers are unchanged,
+and the `v2.0-cyanoptera` tip has the same `duckdb.h` and `duckdb_v2.h`: same 641 V2 functions,
+same signatures, same 21 outside the unstable switch. Its only C API commit since 2.0.1 adds an
+include to `capi_v2_func_table.cpp`. Every probe gives the same answer as before, run against the
+V2 fetch and, for `chunk_probe.c` and `open_result_probe.c`, the bindings' library as well.
+
+On our side, Node Neo now exposes 384 V1 functions, up from 323:
+[#502](https://github.com/duckdb/duckdb-node-neo/pull/502) (log storage, 6),
+[#528](https://github.com/duckdb/duckdb-node-neo/pull/528) (file system, 11),
+[#531](https://github.com/duckdb/duckdb-node-neo/pull/531) (config options, 8) and
+[#548](https://github.com/duckdb/duckdb-node-neo/pull/548) (copy functions, 33, plus three table
+function bind accessors for result columns). Each of those modules has a V2 counterpart, so the
+[scope target](#the-scope-target) gains four modules and no new gap.
+
+#### duckdb-rs as a look ahead at 2.1
+
+duckdb-rs now ships bindgen output for `duckdb_v2.h`
+(`crates/libduckdb-sys/src/bindgen_bundled_version_v2.rs`, as `libduckdb_sys::v2`), generated with
+`DUCKDB_V2_API_ALLOW_UNSTABLE=1` from the commit its `crates/libduckdb-sys/.duckdb-release` pins:
+`e8bb5f7` on `main`, labelled `v2.1.0-alpha61673`. Its 959 functions match `compare_api.py --ref
+e8bb5f7c1d929caf2137bb26755d9460b8ad3316` name for name. It is a mirror of the header rather than
+an independent signal, but it is a moving pin on the next minor release that someone else keeps
+current. A separate crate, `duckdb-neo` ("ergonomic wrapper for DuckDB's v2 C API (beta)"),
+references 703 of the 959; most of the rest are the new `vcatalog`, index, operator, virtual file
+system and crypto modules.
+
+Against 2.0.1, that header removes 76 V2 functions, adds 394 and changes 102 signatures. Removed:
+44 `table_function_*` and 21 `copy_from_*`, alongside a new `data_source` module (55). Added
+modules: `vcatalog` (96), `data_source`, `index type` (43), `secret` (30), `operator` (28),
+`virtual file system` (28), `crypto` (24), `context state` (14), `object cache` (8). `parse_sql`
+changes again, taking the SQL's length. All 959 are behind the unstable switch. V1 at the same
+commit has the same 548 functions and signatures, and one new enum value,
+`DUCKDB_TYPE_GEOGRAPHY = 43`.
+
 ### 2026-10-10 to 2.0.1
 
 `duckdb_v2.h` went from 587 functions to 641: 131 removed, 185 added, 6 signatures changed. The
@@ -249,13 +291,15 @@ data chunk takes a VARIANT column too — see
 | | V1 (1.5.6) | V1 (2.0.1) | V2 (2.0.1) |
 |---|---:|---:|---:|
 | Functions | 546 | 548 | 641 |
-| Exposed by Node Neo | 319 | 323 | — |
+| Exposed by Node Neo | 319 | 384 | — |
 
 The first survey measured 527 V2 functions and 314 exposed. The five exposed by October are the
 catalog functions from [#500](https://github.com/duckdb/duckdb-node-neo/pull/500); the four since
 are `duckdb_destroy_result` and `duckdb_destroy_pending`
 ([#516](https://github.com/duckdb/duckdb-node-neo/pull/516)) and 2.0's two TIMESTAMP_TZ_NS value
-functions.
+functions. The 2.0.1 column was 323 at the November survey; the 61 since are log storage, file
+system, config options and copy functions — see
+[What changed between surveys](#201-2026-11-21-to-2026-12-21).
 
 Node Neo's V1 coverage, by 2.0.1 header module — this is the actual migration surface, not the 548:
 
@@ -272,17 +316,17 @@ Node Neo's V1 coverage, by 2.0.1 header module — this is the actual migration 
 | data_chunk | 7 | 6 | close mapping |
 | vector | 26 | 18 | restructured around `vector_view`; selection vectors folded into `view.sel` |
 | scalar_function | 33 | 26 | close mapping; type resolution split into its own callback |
-| table_function | 36 | 33 | close mapping, plus filter / projection pushdown, order preservation, partitioning |
+| table_function | 36 | 36 | close mapping, plus filter / projection pushdown, order preservation, partitioning |
 | catalog | 7 | 5 | **absent** — V2 describes tables (`connection_describe_table`) but has no catalog-entry lookup |
 | appender | 40 | 31 | **absent** |
 | aggregate_function | 16 | 0 | present (51 functions) |
 | arrow | 19 | 0 | present, redesigned (importer / exporter, plus Arrow-producing results) |
 | cast_function | 12 | 0 | present (14 functions) |
-| config_option | 14 | 0 | present, split: custom option registration in `custom_option` (17), profiling in `query metrics` (11); reading and writing options is `configuration` |
-| copy_function | 33 | 0 | present (79 functions) |
+| config_option | 14 | 8 | present, split: custom option registration in `custom_option` (17), profiling in `query metrics` (11); reading and writing options is `configuration` |
+| copy_function | 33 | 33 | present (79 functions) |
 | expression | 4 | 0 | present (9 functions) |
-| file_system | 16 | 0 | present (24 functions) |
-| log_storage | 6 | 0 | present as log sinks (12 functions), plus `*_log` on instance, connection and context |
+| file_system | 16 | 11 | present (24 functions) |
+| log_storage | 6 | 6 | present as log sinks (12 functions), plus `*_log` on instance, connection and context |
 | replacement_scan | 4 | 0 | present (15 functions) |
 | table_description | 8 | 0 | present, in V2's `catalog` module |
 | threading | 8 | 0 | **absent** |
@@ -308,7 +352,7 @@ Everything returns a status. Products go to out-params.
              duckdb_v2_schema_handle schema, idx_t *out_count, duckdb_v2_error_info_handle *err);
 ```
 
-This affects essentially all 323 call sites in `duckdb_node_bindings.cpp`. It is the single
+This affects essentially all 384 call sites in `duckdb_node_bindings.cpp`. It is the single
 largest mechanical cost of the migration, and it is exactly the kind of boilerplate a
 `duckdb_cpp.hpp` (or our own wrapper) would absorb.
 
@@ -686,10 +730,10 @@ Ordered by what it would cost us:
 - Dictionary and constant vector reading without a flatten.
 - `WAITING`-based streaming that fits an async binding better than the pending-result pump.
 - Table function filter and projection pushdown.
-- Catalog / table description, cast functions, copy functions, replacement scans, file system and
-  expression interfaces, custom options, profiling metrics and log sinks — all present in V1 too, all
-  unexposed by us today, all with a smaller and more consistent surface in V2. Pragma functions are
-  new.
+- Table description, cast functions, replacement scans, the expression interface and profiling
+  metrics — all present in V1 too, all unexposed by us today, all with a smaller and more consistent
+  surface in V2. Copy functions, the file system, custom options and log storage, which we now
+  expose through V1, get the same smaller surface. Pragma functions are new.
 - `qname` (qualified-name parsing, rendering, comparison) and `identifier_render_quoted`, which
   would replace hand-rolled quoting in `sql.ts`.
 - A SQL tokenizer aware of the connection's grammar, and parse-time statement metadata (type,
@@ -907,7 +951,7 @@ Everything Node Neo exposes through V1 today should be reachable through the V2 
 is removed in 3.0 (Jeff, 2026-09-05). Not a 3.0 problem to plan around now — a definition of done
 for the V2 API.
 
-Concretely that is the 323 exposed V1 functions plus the API classes over them. Parity is not
+Concretely that is the 384 exposed V1 functions plus the API classes over them. Parity is not
 function-for-function, though, because the two surfaces do not correspond one to one: 31 V1 logical
 type functions collapse into a handful of V2 calls, 25 bind functions become one parameter array, 7
 pending functions become `result_step`. The [coverage table](#the-two-surfaces-side-by-side) above
@@ -1127,6 +1171,14 @@ unstable and moves within patch releases, the refresh is now per release rather 
 4. **Re-check what the team hedged on**: conversion helpers (none in 2.0.1, and no `static inline`
    functions at all), `duckdb_cpp.hpp` *and* `duckdb_cpp.cpp` in the release tarballs (neither in
    2.0.1), and V1 deprecation still being a compile switch rather than an attribute.
+5. **Look ahead through duckdb-rs.** `DUCKDB_RELEASE_COMMIT` in duckdb-rs's
+   `crates/libduckdb-sys/.duckdb-release` names the `main` commit its V2 bindgen output was built
+   from. `compare_api.py --fetch --ref <that commit>` measures the next minor release's V2 header
+   (`--ref` takes a tag, a branch or a commit). Re-fetch the bindings' release afterwards, since
+   `.headers/` holds one ref at a time.
+
+Last run 2026-12-21, still against 2.0.1; see
+[What changed between surveys](#201-2026-11-21-to-2026-12-21).
 
 Still outstanding from the 2.0 checklist, because it belongs to the V2 bindings work rather than to a
 version bump: adding `duckdb_v2.h` to each `fetch_libduckdb_*.py` `files` list. The fetch scripts
@@ -1136,7 +1188,7 @@ already point at the release, and the three `*Sigs.json` files are clean at 548 
 
 Answered from the headers rather than by asking. 2.0's V1 header expresses deprecation as
 *conditional inclusion*, the way `DUCKDB_API_NO_DEPRECATED` always did — so a deprecated V1 will not
-put a warning on any of our 323 call sites:
+put a warning on any of our 384 call sites:
 
 - `DUCKDB_DEPRECATED` (the `__attribute__((deprecated))` macro) is defined in both headers and
   applied to nothing.
