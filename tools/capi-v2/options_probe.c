@@ -24,12 +24,16 @@
  *
  *   nothing attached: count=208 code=0, first option: access_mode -- Access mode
  *     of the database (AUTOMATIC, READ_ONLY or READ_WRITE).
+ *
+ * Against the 2.1.0 alpha at duckdb/duckdb@e8bb5f7 (2026-12-21) the same, with
+ * count=222.
  */
 
 /* Every V2 function is marked unstable in 2.0, and the header declares none of
  * them unless the consumer opts in. */
 #define DUCKDB_V2_API_ALLOW_UNSTABLE 1
 #include "duckdb_v2.h"
+#include "probe_v2_compat.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -50,10 +54,10 @@ int main(void) {
 	duckdb_v2_option_handle option = NULL;
 	if (error == DUCKDB_V2_ERROR_NONE && count > 0 &&
 	    duckdb_v2_config_get_option_by_index(config, 0, &option, &err) == DUCKDB_V2_ERROR_NONE) {
-		duckdb_v2_identifier_t name = {NULL, 0};
-		duckdb_v2_str description = {NULL, 0};
-		duckdb_v2_option_get_name(option, &name, &err);
-		duckdb_v2_option_get_description(option, &description, &err);
+		probe_str name = {NULL, 0};
+		probe_str description = {NULL, 0};
+		probe_option_get_name(option, &name, &err);
+		probe_option_get_description(option, &description, &err);
 		printf(", first option: %.*s -- %.*s", (int)name.len, name.ptr, (int)description.len, description.ptr);
 		duckdb_v2_option_destroy(&option);
 	}

@@ -16,16 +16,10 @@
  * them unless the consumer opts in. */
 #define DUCKDB_V2_API_ALLOW_UNSTABLE 1
 #include "duckdb_v2.h"
+#include "probe_v2_compat.h"
 
 #include <stdio.h>
 #include <string.h>
-
-static duckdb_v2_str str(const char *s) {
-	duckdb_v2_str v;
-	v.ptr = s;
-	v.len = s ? strlen(s) : 0;
-	return v;
-}
 
 /* Every V2 call reports through a return code plus an optional error handle that
  * carries the message. The handle is owned by the caller even on the paths that
@@ -34,10 +28,7 @@ static duckdb_v2_str str(const char *s) {
 	do {                                                                                                               \
 		DUCKDB_V2_ERROR error = (expr);                                                                                \
 		if (error != DUCKDB_V2_ERROR_NONE) {                                                                           \
-			duckdb_v2_str text = {NULL, 0};                                                                            \
-			if (err) {                                                                                                 \
-				duckdb_v2_error_info_get_text(err, &text);                                                             \
-			}                                                                                                          \
+			probe_str text = probe_error_text(err);                                                                    \
 			printf("FAIL %s -> %d: %.*s\n", #expr, (int)error, (int)text.len, text.ptr ? text.ptr : "");                \
 			if (err) {                                                                                                 \
 				duckdb_v2_error_info_destroy(&err);                                                                    \
@@ -60,15 +51,14 @@ int main(void) {
 	/* An instance starts with nothing attached. Attaching is ATTACH, and the
 	 * attached database becomes the default for connections created afterwards. */
 	CHECK(duckdb_v2_instance_create(env, &instance, &err));
-	duckdb_v2_str memory = str(":memory:");
-	CHECK(duckdb_v2_instance_attach(instance, NULL, &memory, NULL, true, &err));
+	CHECK(probe_attach(instance, ":memory:", true, &err));
 	CHECK(duckdb_v2_connection_create(instance, &conn, &err));
 
 	/* SQL text is parsed into a statement iterator, replacing both duckdb_query
 	 * and duckdb_extract_statements. */
-	CHECK(duckdb_v2_parse_sql(conn, "select 42 as answer, 'hi' as greeting, [1,2,3] as lst", true, &iterator, &err));
+	CHECK(probe_parse_sql(conn, "select 42 as answer, 'hi' as greeting, [1,2,3] as lst", true, &iterator, &err));
 	CHECK(duckdb_v2_statement_iterator_next(iterator, &statement, &err));
-	CHECK(duckdb_v2_statement_execute(conn, statement, NULL, NULL, 0, &result, &err));
+	CHECK(probe_statement_execute(conn, statement, &result, &err));
 
 	/* Column names and types arrive together as a schema rather than as
 	 * per-column duckdb_column_name / duckdb_column_type calls. */
@@ -77,10 +67,10 @@ int main(void) {
 	CHECK(duckdb_v2_schema_get_count(schema, &column_count, &err));
 	printf("columns: %llu\n", (unsigned long long)column_count);
 	for (idx_t i = 0; i < column_count; i++) {
-		duckdb_v2_identifier_t name = {NULL, 0};
+		probe_str name = {NULL, 0};
 		duckdb_v2_logical_type_handle type = NULL;
 		/* Both are borrowed from the schema, and neither may be destroyed. */
-		CHECK(duckdb_v2_schema_get_field(schema, i, &name, &type, &err));
+		CHECK(probe_schema_get_field(schema, i, &name, &type, &err));
 		char text[256];
 		idx_t length = 0;
 		CHECK(duckdb_v2_logical_type_to_text(type, text, sizeof(text), &length, &err));

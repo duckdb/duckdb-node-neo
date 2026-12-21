@@ -8,3 +8,5 @@ chunk_probe
 chunk_probe_v2
 options_probe
 open_result_probe
+libduckdb-v2.1/
+decimal_probe

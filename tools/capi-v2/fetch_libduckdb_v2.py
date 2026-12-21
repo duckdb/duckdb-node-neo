@@ -13,8 +13,15 @@ duckdb_extension.h, duckdb_extension_v2.h and duckdb_static_extension.h.
 
     python3 tools/capi-v2/fetch_libduckdb_v2.py                  # host platform
     python3 tools/capi-v2/fetch_libduckdb_v2.py linux-amd64      # a named one
+
+--base-url fetches from another directory of tarballs instead, such as a staging
+build of an unreleased version, and --out unpacks somewhere other than
+libduckdb-v2/, so the release's copy stays put:
+
+    python3 tools/capi-v2/fetch_libduckdb_v2.py --base-url URL --out libduckdb-v2.1
 """
 
+import argparse
 import os
 import platform
 import sys
@@ -57,26 +64,35 @@ def host_suffix():
 
 
 def main():
-    suffix = sys.argv[1] if len(sys.argv) > 1 else host_suffix()
+    parser = argparse.ArgumentParser(description="Fetch libduckdb and every header for the probes.")
+    parser.add_argument("suffix", nargs="?", help="platform suffix (default: the host's)")
+    parser.add_argument("--base-url", default=base_url, help=f"directory of tarballs (default: {base_url})")
+    parser.add_argument("--out", default=OUT, help="directory to unpack into (default: libduckdb-v2/)")
+    args = parser.parse_args()
+
+    suffix = args.suffix or host_suffix()
     if suffix not in SUFFIXES:
         sys.exit(f"unknown suffix {suffix!r}; expected one of: {', '.join(SUFFIXES)}")
 
-    url = URL.format(base_url=base_url, suffix=suffix)
-    os.makedirs(OUT, exist_ok=True)
-    archive = os.path.join(OUT, f"duckdb-shared-libs-{suffix}.tar.gz")
+    out = os.path.join(here, args.out) if not os.path.isabs(args.out) else args.out
+    url = URL.format(base_url=args.base_url.rstrip("/"), suffix=suffix)
+    os.makedirs(out, exist_ok=True)
+    archive = os.path.join(out, f"duckdb-shared-libs-{suffix}.tar.gz")
 
     print(f"fetching: {url}")
-    with urllib.request.urlopen(url) as response, open(archive, "wb") as f:
+    # DuckDB's staging host refuses urllib's default User-Agent.
+    request = urllib.request.Request(url, headers={"User-Agent": "fetch_libduckdb_v2"})
+    with urllib.request.urlopen(request) as response, open(archive, "wb") as f:
         while chunk := response.read(1 << 20):
             f.write(chunk)
     with tarfile.open(archive) as tar:
         for member in tar.getmembers():
             print(f"extracting: {member.name}")
         if hasattr(tarfile, "data_filter"):
-            tar.extractall(OUT, filter="data")
+            tar.extractall(out, filter="data")
         else:
-            tar.extractall(OUT)
-    print(f"\n{OUT}")
+            tar.extractall(out)
+    print(f"\n{out}")
 
 
 if __name__ == "__main__":
