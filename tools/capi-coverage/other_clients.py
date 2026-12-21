@@ -51,11 +51,23 @@ def go(canonical):
       continue
     with open(path, errors="replace") as f:
       source = f.read()
+    # A call cached in a package-level var (`var vectorSize = C.duckdb_vector_size()`)
+    # belongs to the exported func that reads the var.
+    cached = {
+      var: capi
+      for var, capi in re.findall(
+        r"^var\s+([A-Za-z0-9_]+)\s*=\s*C\.(duckdb_[a-z0-9_]+)\s*\(", source, re.M
+      )
+      if capi in canonical
+    }
     for part in re.split(r"\n(?=func\s)", source):
       match = re.match(r"func\s+(?:\([^)]*\)\s*)?([A-Za-z0-9_]+)\s*\(", part)
       if not match or not match.group(1)[0].isupper():
         continue
       calls = canonical_hits(part, r"C\.(duckdb_[a-z0-9_]+)\s*\(", canonical)
+      calls |= {
+        capi for var, capi in cached.items() if re.search(r"\b" + var + r"\b", part)
+      }
       if calls:
         go_to_capi.setdefault(match.group(1), set()).update(calls)
 
