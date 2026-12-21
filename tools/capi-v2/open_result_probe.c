@@ -21,7 +21,8 @@
  *   second query with a stream open: ok
  *   after destroying the stream:     ok
  *
- * Against the 2.0 preview, and unchanged against 2.0.1 (2026-11-21):
+ * Against the 2.0 preview, and unchanged against 2.0.1 (2026-11-21) and the
+ * 2.1.0 alpha at duckdb/duckdb@e8bb5f7 (2026-12-21):
  *
  *   second query with a stream open: error (type 44) Resource In Use Error: connection has an open
  *     result; drain or destroy it before starting a new query

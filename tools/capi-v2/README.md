@@ -10,9 +10,9 @@ Sources, as of 2026-12-21 (first surveyed 2026-09-05, refreshed 2026-10-10 again
   641 functions, 620 of them behind `DUCKDB_V2_API_ALLOW_UNSTABLE`. The branch tip on 2026-12-15
   (`a4c9c37`), 182 commits later, has the same `duckdb.h` and `duckdb_v2.h`, so nothing is queued
   for the next patch release's C API yet.
-- `duckdb_v2.h` at `main` commit `e8bb5f7` (2026-12-16), the 2.1.0 alpha that duckdb-rs pins — a
-  look ahead at the next minor release; see
-  [duckdb-rs as a look ahead](#duckdb-rs-as-a-look-ahead-at-21).
+- `duckdb_v2.h` at `main` commit `1855fd5` (2026-12-21) — 951 functions, all behind the unstable
+  switch, and the library of the 2.1.0 alpha that duckdb-rs pins, `e8bb5f7` (2026-12-16): a look
+  ahead at the next minor release. See [Looking ahead: 2.1](#looking-ahead-21).
 - `duckdb.h` at the same tag — the V1 surface in 2.0.1, and what `bindings/libduckdb/` builds
   against since the 2.0.1 upgrade.
 - `duckdb.h` at `v1.5.6` — the last V1 surface before 2.0, kept as the baseline for what 2.0 did to
@@ -60,6 +60,16 @@ cd tools/capi-v2 && cc -std=c11 -I libduckdb-v2 smoke_v2.c -L libduckdb-v2 -lduc
     -Wl,-rpath,@loader_path/libduckdb-v2 -o smoke_v2 && ./smoke_v2
 ```
 
+The probes build against 2.0 and 2.1 alike: `probe_v2_compat.h` wraps the few V2 calls they make
+whose signatures 2.1 changes. To run them against an unreleased build, fetch it into its own
+directory and swap `libduckdb-v2` for that directory in the commands. The URL is duckdb-rs's
+`DUCKDB_RELEASE_URL`; see [the look ahead](#looking-ahead-21).
+
+```bash
+python3 tools/capi-v2/compare_api.py --fetch --ref <main commit>
+python3 tools/capi-v2/fetch_libduckdb_v2.py --base-url <staging URL> --out libduckdb-v2.1
+```
+
 `smoke_v2.c` attaches an in-memory database, runs a query and reads a chunk back through V2 — the
 shortest illustration of the calling convention the bindings have to adopt. `coexist_probe.c`
 builds the same way, and checks whether one database file opened through both V1 and V2 is
@@ -70,7 +80,8 @@ before any database exists. Every V2 probe defines `DUCKDB_V2_API_ALLOW_UNSTABLE
 `chunk_probe.c` and `chunk_probe_v2.c` are a pair, asking the same question of each surface: will
 a data chunk take a VARIANT column? The V1 one builds against the bindings' library, and its answer
 changed in 2.0.1. See
-[VARIANT in a data chunk](#variant-in-a-data-chunk-a-v1-defect-fixed-in-201).
+[VARIANT in a data chunk](#variant-in-a-data-chunk-a-v1-defect-fixed-in-201). `decimal_probe.c`,
+also V1, reports what 2.1 does to DECIMAL; see [V1 under 2.1](#v1-under-21).
 
 ```bash
 cd tools/capi-v2 && cc -std=c11 -I ../../bindings/libduckdb chunk_probe.c \
@@ -104,6 +115,13 @@ compile in, but cannot be used, since nothing that creates a function to attach 
 declared. Worth raising upstream: v2.0.0 has no such functions, stable or not. On `main` it is
 already settled the other way: at `e8bb5f7` all 959 V2 functions, the stats ones included, are
 behind the switch.
+
+**2.1 reshapes V2 again, and changes V1's decimals.** On `main`, V2 grows from 641 functions to
+951, and 93 signatures change because the string view types are gone: text crosses as a pointer
+and a length. Table functions scan through data sources, casts run as scalar functions, and
+`instance_open_shared` answers the instance cache. Under V1's unchanged signatures, arithmetic now
+returns DECIMALs wider than 38 digits, stored as BIGNUM, which the API package cannot read yet.
+See [Looking ahead: 2.1](#looking-ahead-21).
 
 **V1 keeps compiling in 2.0, but the clock is now running.** Comparing the last V1 header before
 2.0 (1.5.6) with 2.0.1's — the release confirmed what the October branch showed: zero functions
@@ -218,25 +236,8 @@ On our side, Node Neo now exposes 384 V1 functions, up from 323:
 function bind accessors for result columns). Each of those modules has a V2 counterpart, so the
 [scope target](#the-scope-target) gains four modules and no new gap.
 
-#### duckdb-rs as a look ahead at 2.1
-
-duckdb-rs now ships bindgen output for `duckdb_v2.h`
-(`crates/libduckdb-sys/src/bindgen_bundled_version_v2.rs`, as `libduckdb_sys::v2`), generated with
-`DUCKDB_V2_API_ALLOW_UNSTABLE=1` from the commit its `crates/libduckdb-sys/.duckdb-release` pins:
-`e8bb5f7` on `main`, labelled `v2.1.0-alpha61673`. Its 959 functions match `compare_api.py --ref
-e8bb5f7c1d929caf2137bb26755d9460b8ad3316` name for name. It is a mirror of the header rather than
-an independent signal, but it is a moving pin on the next minor release that someone else keeps
-current. A separate crate, `duckdb-neo` ("ergonomic wrapper for DuckDB's v2 C API (beta)"),
-references 703 of the 959; most of the rest are the new `vcatalog`, index, operator, virtual file
-system and crypto modules.
-
-Against 2.0.1, that header removes 76 V2 functions, adds 394 and changes 102 signatures. Removed:
-44 `table_function_*` and 21 `copy_from_*`, alongside a new `data_source` module (55). Added
-modules: `vcatalog` (96), `data_source`, `index type` (43), `secret` (30), `operator` (28),
-`virtual file system` (28), `crypto` (24), `context state` (14), `object cache` (8). `parse_sql`
-changes again, taking the SQL's length. All 959 are behind the unstable switch. V1 at the same
-commit has the same 548 functions and signatures, and one new enum value,
-`DUCKDB_TYPE_GEOGRAPHY = 43`.
+Further out, `main` is heading for a large V2 change in 2.1; see
+[Looking ahead: 2.1](#looking-ahead-21).
 
 ### 2026-10-10 to 2.0.1
 
@@ -285,6 +286,125 @@ are absent; a database opened through both APIs is not detected (`coexist_probe.
 either header is marked `DUCKDB_DEPRECATED`. One answer did change, on the V1 side: as of 2.0.1 a V1
 data chunk takes a VARIANT column too — see
 [VARIANT in a data chunk](#variant-in-a-data-chunk-a-v1-defect-fixed-in-201).
+
+## Looking ahead: 2.1
+
+`main` is where 2.1 is being built, and its V2 header has moved a long way from 2.0.1. Measured on
+2026-12-21: the header at `main` commit `1855fd5`, and the library of the 2.1.0 alpha that
+duckdb-rs pins, `e8bb5f7`, from DuckDB's staging host. The alpha's header differs from the tip's
+only in how COPY FROM reads its input
+([#30475](https://github.com/duckdb/duckdb/pull/30475)). Nothing here is released, every V2 function
+on `main` is unstable, and more will change before 2.1 ships. Refresh it with step 5 of
+[On each DuckDB release](#on-each-duckdb-release).
+
+`duckdb_v2.h` goes from 641 functions to 951: 87 removed, 397 added, 99 signatures changed. The
+API version is 2.1.0, and every function added since 2.0.0 records `unstable: v2.1.0` in its
+history ([#30100](https://github.com/duckdb/duckdb/pull/30100)). The 21 stats functions 2.0.1
+declared outside the unstable switch are inside it on `main`, so the switch governs all of V2.
+Opting into it still requires targeting the header's own version, so one source that builds against
+both 2.0 and 2.1 has to branch on `DUCKDB_V2_API_VERSION_*`, as `probe_v2_compat.h` does.
+
+### What it means for us
+
+| Change | PRs | Where it lands here |
+|---|---|---|
+| `duckdb_v2_str` and `duckdb_v2_identifier_t` are gone. Text goes in as a pointer and a byte length, comes out through `const char **` and `idx_t *`, and arrays of names become parallel arrays of pointers and lengths. 93 of the 99 signature changes are this. | [#28375](https://github.com/duckdb/duckdb/pull/28375), [#29040](https://github.com/duckdb/duckdb/pull/29040) | §4 |
+| `parse_sql` takes the SQL's length; `statement_execute` and `prepared_statement_execute` take the parameter names' lengths | [#28375](https://github.com/duckdb/duckdb/pull/28375) | §8 |
+| `instance_open_shared`: every caller for one file gets a handle to one instance, created with the startup options and an optional `init` callback, and shared only between callers that give equal options | [#29018](https://github.com/duckdb/duckdb/pull/29018), [#29068](https://github.com/duckdb/duckdb/pull/29068) | §6; [Not in V2 (yet)](#not-in-v2-yet) |
+| DECIMAL width and scale are `uint32_t`; a DECIMAL wider than 38 digits stores its unscaled value as BIGNUM, and arithmetic grows into one | [#29339](https://github.com/duckdb/duckdb/pull/29339), [#26955](https://github.com/duckdb/duckdb/pull/26955) | §9, §10, §11; [V1 under 2.1](#v1-under-21) |
+| A table function scans through a **data source**: bind, projection and filter pushdown stay on the function; init, exec, progress, partitioning and batch claiming move to the data source, which copy functions share. 44 `table_function_*` functions go, `data_source_*` (55) arrive. Also: streaming operators and table in-out functions built on them, declared stability, an EXPLAIN text callback, and an empty virtual column for scans that only need a row count | [#29411](https://github.com/duckdb/duckdb/pull/29411), [#29501](https://github.com/duckdb/duckdb/pull/29501), [#29493](https://github.com/duckdb/duckdb/pull/29493), [#29499](https://github.com/duckdb/duckdb/pull/29499), [#28962](https://github.com/duckdb/duckdb/pull/28962), [#29931](https://github.com/duckdb/duckdb/pull/29931) | §12 |
+| A cast is executed by a scalar function: `cast_function_set_function` and `_set_try_function` take one, and the cast's own exec callback goes with its accessors (7 functions) | [#29600](https://github.com/duckdb/duckdb/pull/29600), [#29698](https://github.com/duckdb/duckdb/pull/29698) | §12 |
+| Scalar functions can replace their call at bind time, declare monotonicity and per-call stability, and run without a context | [#29559](https://github.com/duckdb/duckdb/pull/29559) | §12 |
+| COPY FROM reads through a table function (`copy_from_set_table_function`); the 32 `copy_from_*` callback functions go | [#30475](https://github.com/duckdb/duckdb/pull/30475) | §12; we expose V1's copy functions since [#548](https://github.com/duckdb/duckdb-node-neo/pull/548) |
+| Statistics become values: `stats_create`, `_merge`, `_get_value` / `_set_value`; table functions report column statistics; `expression_check_statistics` | [#26356](https://github.com/duckdb/duckdb/pull/26356), [#28140](https://github.com/duckdb/duckdb/pull/28140) | §12 |
+| `connection_create_in_transaction` runs SQL inside a callback's transaction; connection state callbacks (`context state`, 14); `context_interrupt_check` | [#29485](https://github.com/duckdb/duckdb/pull/29485), [#29499](https://github.com/duckdb/duckdb/pull/29499), [#29417](https://github.com/duckdb/duckdb/pull/29417) | §10, §12 |
+| `value_variant_to_value` reads a VARIANT back as a value of its stored type | [#29425](https://github.com/duckdb/duckdb/pull/29425) | [VARIANT in a data chunk](#variant-in-a-data-chunk-a-v1-defect-fixed-in-201) |
+| `connection_get_profiling_information` renders the last query's profile as text | [#29292](https://github.com/duckdb/duckdb/pull/29292) | [What we would gain](#what-we-would-gain) |
+| New modules, mostly for extensions: virtual catalogs (96), custom index types (43), secrets (30), a virtual file system (28) and file system additions (25 net), crypto providers (24), an instance object cache (8) | [#30006](https://github.com/duckdb/duckdb/pull/30006), [#30182](https://github.com/duckdb/duckdb/pull/30182), [#28963](https://github.com/duckdb/duckdb/pull/28963), [#30029](https://github.com/duckdb/duckdb/pull/30029), [#29088](https://github.com/duckdb/duckdb/pull/29088), [#29017](https://github.com/duckdb/duckdb/pull/29017) | [What we would gain](#what-we-would-gain) |
+| `ERROR_DATABASE_CORRUPTION` and `ERROR_IO_FILE_EXISTS`; `LOGICAL_TYPE_ID_GEOGRAPHY` | [#30161](https://github.com/duckdb/duckdb/pull/30161), [#28092](https://github.com/duckdb/duckdb/pull/28092) | §3, §9 |
+
+The string change reaches every 2.0.1 function that takes or returns text: 97 of 641, 93 changed and
+4 removed. That includes nearly every call in the query, value, logical type, schema, configuration
+and instance modules, so V2 bindings written against 2.0 would change at most call sites at the 2.1
+bump. For N-API the pairs fit at least as well as the view struct: a `std::string` from
+`Napi::String::Utf8Value()` passes as `data()` and `size()`, and `Napi::String::New(env, ptr, len)`
+takes the outputs as they come.
+
+What 2.1 does **not** add: an appender, conversion helpers (still no `static inline` function in
+either header), catalog-entry lookup (`vcatalog` is for *providing* a catalog, not reading one),
+`get_table_names`, a connection id outside log sink records, a vector-size constant, or task
+control. Only the instance cache gets an answer.
+
+### Probes against the 2.1 alpha
+
+Every V2 probe failed to compile against the 2.1 header: they all pass text as `duckdb_v2_str`,
+and `parse_sql` and `statement_execute` changed arity. That is the bindings' position at a 2.1
+bump in miniature. `probe_v2_compat.h` now wraps the seven calls involved, selecting the spelling
+from `DUCKDB_V2_API_VERSION`, and the probes build against both libraries.
+
+Every answer is the same on the alpha, except that `options_probe.c` lists 222 options rather than
+208. `smoke_v2.c` runs; a VARIANT column goes into a V2 data chunk and a collection; an open result
+still blocks its V1 connection with type 44; a V1 data chunk takes a VARIANT column. A file opened
+through both APIs is still not detected. `coexist_probe.c` adds `instance_open_shared` on 2.1:
+
+```
+v2 open_shared, attached in env:   refused (code 3001)
+v2 open_shared, new env:           ok (code 0)
+v2 open_shared again, new env:     ok (code 0)
+  same database through both:      yes (codes 0, 0)
+v2 attach, same env as shared:     refused (code 3001)
+```
+
+So sharing works within an environment, and it excludes attaching the same file there, but it
+sees neither a V1 open nor another environment. [The known
+limitation](#a-known-limitation-to-document-one-file-both-apis) stands.
+
+### V1 under 2.1
+
+V1 keeps its 548 functions and their signatures. It gains one type id, `DUCKDB_TYPE_GEOGRAPHY = 43`,
+which Node Neo does not know yet.
+
+Wide decimals change what V1 hands back underneath unchanged signatures, the way the open-result
+rule did in 2.0. In 2.1 arithmetic no longer clamps DECIMAL at 38 digits, so ordinary queries
+return wider types stored as BIGNUM. `decimal_probe.c` measures it:
+
+```
+                                2.0.1                        2.1.0 alpha
+sum(x) * 2, x DECIMAL(18,2):    width=38 internal=HUGEINT    width=48 internal=BIGNUM
+DECIMAL(38,2) * DECIMAL(38,2):  width=38 internal=HUGEINT    width=76 internal=BIGNUM
+1::DECIMAL(300,0):              Binder Error                 width=0  internal=BIGNUM
+```
+
+`duckdb_decimal_width` still returns a `uint8_t`, and reports 0 for a width it cannot hold.
+`createVector.ts` picks a vector class by width and throws `DECIMAL width too large` above 38, or
+`DECIMAL width not positive` at 0. So on 2.1, reading `sum(price) * 2` fails in the API package
+until it reads BIGNUM-backed decimals. That belongs to the 2.1 upgrade, not to the V2 migration.
+
+### duckdb-rs as a cross-client signal
+
+duckdb-rs ships bindgen output for `duckdb_v2.h`
+(`crates/libduckdb-sys/src/bindgen_bundled_version_v2.rs`, as `libduckdb_sys::v2`), generated with
+`DUCKDB_V2_API_ALLOW_UNSTABLE=1` from the commit `crates/libduckdb-sys/.duckdb-release` pins. That
+file also names the staging URL of the pinned build's tarballs, which is how the alpha library
+above was fetched. On 2026-12-21 it pinned `e8bb5f7` (`v2.1.0-alpha61673`), and its 959 functions
+matched `compare_api.py --ref` at that commit name for name. It mirrors the header rather than
+judging it, but it is a pin on the next minor release that someone else keeps current. A separate
+crate, `duckdb-neo` ("ergonomic wrapper for DuckDB's v2 C API (beta)"), references 703 of the 959.
+Most of the rest are the new virtual catalog, index, operator, virtual file system and crypto
+modules.
+
+`main` has moved past that pin: by `1855fd5`, COPY FROM reads through a table function, which takes
+the count to 951.
+
+### `duckdb_cpp` on main
+
+`tools/cpp/duckdb_cpp.hpp` and `duckdb_cpp.cpp` are 9,845 and 10,417 lines on `main`, up from 7,463
+and 7,410 at 2.0.1. The alpha's tarball carries neither. The in-tree example
+(`tools/cpp/example/README.md`) describes a separate duckdb-cpp package, "once the duckdb-cpp
+repository and binary channels are public", rather than the release tarball. It is
+build-system neutral: add its directory to the include path, compile `duckdb_cpp.cpp` into the
+target, and link libduckdb. That is the shape node-gyp needs, so the caveat under [The C++ API over
+V2](#the-c-api-over-v2-worth-consuming-with-two-caveats) moves from the tarball to that package.
 
 ## The two surfaces, side by side
 
@@ -398,6 +518,13 @@ This is a good fit for N-API — `Napi::String::New(env, ptr, len)` is a direct 
 removes our `duckdb_free` bookkeeping — but every string-handling helper in
 `conversion_helpers.h` needs rewriting.
 
+**In 2.1 the view types go** ([#28375](https://github.com/duckdb/duckdb/pull/28375)):
+`duckdb_v2_str` and `duckdb_v2_identifier_t` no longer exist. Text goes in as `const char *` plus
+an `idx_t` byte length, comes out through `const char **` plus `idx_t *`, and arrays of names
+become a `const char *const *` array with a parallel array of lengths. The rules stay the same:
+borrowed, not null-terminated, identifiers validated as UTF-8. See
+[Looking ahead: 2.1](#looking-ahead-21).
+
 Separately, `duckdb_v2_bytes` is the transparent 16-byte in-vector storage for VARCHAR / BLOB /
 BIT / BIGNUM, replacing `duckdb_string_t` and its `duckdb_string_is_inlined` /
 `duckdb_string_t_data` accessors with directly-readable union fields.
@@ -448,7 +575,9 @@ What this changes:
   `duckdb_instance_cache` provides — which has no V2 counterpart — but as a refusal rather than a
   hand-back of the existing database. A second environment does not see the first's attachments
   (`coexist_probe.c`; see [A known limitation to
-  document](#a-known-limitation-to-document-one-file-both-apis)).
+  document](#a-known-limitation-to-document-one-file-both-apis)). 2.1 adds the hand-back:
+  `instance_open_shared` gives every caller for one file a handle to the same instance; see
+  [Looking ahead: 2.1](#looking-ahead-21).
 - **Teardown is reference-counted.** `instance_destroy` always succeeds; the instance lives on while
   any connection references it. `environment_destroy` refuses with `ERROR_RESOURCE_IN_USE` while any
   instance is alive, and `environment_get_instance_count` exists to find the leak.
@@ -503,7 +632,8 @@ duckdb_v2_statement_execute(conn, stmt, names, values, count, &result, &err);
 `parse_sql`'s `true` is 2.0.1's `apply_invalidation_policy`
 ([#27684](https://github.com/duckdb/duckdb/pull/27684)): whether a parse error invalidates the connection's
 transaction, as a failed statement would. Pass true when parsing to run, false when only
-inspecting.
+inspecting. In 2.1 `parse_sql` also takes the SQL's length, and `statement_execute` the lengths of
+the parameter names.
 
 A parsed statement now carries parse-time metadata too
 ([#25612](https://github.com/duckdb/duckdb/pull/25612)): `sql_statement_get_type`, `_get_text`, and
@@ -565,7 +695,8 @@ duckdb_v2_logical_type_get_param_count(type, &count, &err);
 duckdb_v2_logical_type_get_param(type, index, &out_name, &out_value, &err);
 ```
 
-Type structure is expressed as **value parameters**: DECIMAL has 2 (width, scale as UTINYINT);
+Type structure is expressed as **value parameters**: DECIMAL has 2 (width, scale as UTINYINT; as
+UINTEGER in 2.1, where a DECIMAL can be wider than 38 digits);
 LIST 1 (element type, as a TYPE value); ARRAY 2; MAP 2; STRUCT one per field, named; UNION one per
 member; ENUM one per dictionary entry, as VARCHAR. Child types cross the boundary wrapped as TYPE
 values, unwrapped with `value_get_type`.
@@ -615,7 +746,8 @@ Non-flat vector types become first-class — dictionary, constant and sequence v
 `vector_flatten` when a reader wants flat storage anyway. The header commits to storage-tier
 mappings that V1 left implicit: DECIMAL width ≤ 4 stores int16, ≤ 9 int32, ≤ 18 int64, ≤ 38
 int128; ENUM stores uint8 / uint16 / uint32 by dictionary size. `DuckDBVector.ts` already encodes
-those rules, so this is confirmation rather than change.
+those rules, so this is confirmation rather than change. 2.1 adds a fifth DECIMAL tier, BIGNUM
+bytes above 38 digits, and it reaches V1 too; see [V1 under 2.1](#v1-under-21).
 
 Handling `sel` is new work — `getRowsFromChunks` and friends index `data` directly today — but it
 is also an opportunity: reading a dictionary vector without flattening it is strictly less copying
@@ -658,6 +790,12 @@ expression interface) and projection pushdown, alongside progress reporting, and
 order-preservation flag that lets a function declare its output ordered or unordered and so enable
 parallelism ([#26230](https://github.com/duckdb/duckdb/pull/26230)), plus — behind the unstable
 switch below — partitioning, batch claiming and multi-file functions.
+
+In 2.1 a table function keeps bind and pushdown but scans through a separate **data source**, which
+holds the init, exec, progress, partitioning and batch-claiming callbacks
+([#29411](https://github.com/duckdb/duckdb/pull/29411)). A cast is executed by a scalar function
+([#29600](https://github.com/duckdb/duckdb/pull/29600)). See
+[Looking ahead: 2.1](#looking-ahead-21).
 
 Scalar functions split type resolution from binding
 ([#26548](https://github.com/duckdb/duckdb/pull/26548)). A `resolve_types` callback runs before the
@@ -720,7 +858,8 @@ Ordered by what it would cost us:
 - **Task / threading control** — `duckdb_execute_tasks` and friends (not exposed today).
 - **Instance cache** — subsumed by the environment, but not one-to-one: the cache hands back the
   database already open for a path, while V2 refuses the second attach with `RESOURCE_IN_USE`
-  (`DuckDBInstanceCache` in the API package is a public type).
+  (`DuckDBInstanceCache` in the API package is a public type). 2.1's `instance_open_shared` hands
+  back the open instance; see [Looking ahead: 2.1](#looking-ahead-21).
 
 ## What we would gain
 
@@ -861,7 +1000,9 @@ Two things to know before planning around it:
   entrypoint. The `.cpp` also turns on `DUCKDB_V2_API_ALLOW_UNSTABLE` for itself, since parts of the
   C++ API wrap unstable functions. Consuming it means adding that `.cpp` to `sources` in
   `binding.gyp` — fine in itself, but it means the release tarball has to ship the source file too,
-  not just the header. The 2.0.1 release tarballs ship neither. The CMake module
+  not just the header. The 2.0.1 release tarballs ship neither, nor does the 2.1.0 alpha's; the
+  in-tree docs point to a separate duckdb-cpp package instead (see
+  [`duckdb_cpp` on main](#duckdb_cpp-on-main)). The CMake module
   the team mentions does not help us: node-gyp is not CMake, and `FetchContent` has no equivalent
   here.
 - **Exceptions are fine.** `duckdb_cpp` reports every failure by throwing, and `binding.gyp` already
@@ -1166,19 +1307,23 @@ unstable and moves within patch releases, the refresh is now per release rather 
 2. **Check the unstable set.** The report lists every V2 function outside
    `DUCKDB_V2_API_ALLOW_UNSTABLE`. A function graduating out of it is a change too — and the first
    ones to do so are the first part of V2 the bindings can rely on across releases.
-3. **Re-run the probes** against `fetch_libduckdb_v2.py`'s library, and `chunk_probe.c` and
-   `open_result_probe.c` against the bindings' library as well, since those measure V1.
+3. **Re-run the probes** against `fetch_libduckdb_v2.py`'s library, and `chunk_probe.c`,
+   `open_result_probe.c` and `decimal_probe.c` against the bindings' library as well, since those
+   measure V1.
 4. **Re-check what the team hedged on**: conversion helpers (none in 2.0.1, and no `static inline`
    functions at all), `duckdb_cpp.hpp` *and* `duckdb_cpp.cpp` in the release tarballs (neither in
    2.0.1), and V1 deprecation still being a compile switch rather than an attribute.
-5. **Look ahead through duckdb-rs.** `DUCKDB_RELEASE_COMMIT` in duckdb-rs's
-   `crates/libduckdb-sys/.duckdb-release` names the `main` commit its V2 bindgen output was built
-   from. `compare_api.py --fetch --ref <that commit>` measures the next minor release's V2 header
-   (`--ref` takes a tag, a branch or a commit). Re-fetch the bindings' release afterwards, since
-   `.headers/` holds one ref at a time.
+5. **Look ahead at the next minor release.** `compare_api.py --fetch --ref <main commit>`
+   measures the V2 header on `main` (`--ref` takes a tag, a branch or a commit). For a library to
+   run the probes against, duckdb-rs's `crates/libduckdb-sys/.duckdb-release` names a staging build
+   of `main`: `DUCKDB_RELEASE_COMMIT` and `DUCKDB_RELEASE_URL`. `fetch_libduckdb_v2.py --base-url
+   <that URL> --out libduckdb-v2.1` fetches it beside the release. Re-fetch the bindings' release
+   headers afterwards, since `.headers/` holds one ref at a time. Record the result under
+   [Looking ahead: 2.1](#looking-ahead-21).
 
 Last run 2026-12-21, still against 2.0.1; see
-[What changed between surveys](#201-2026-11-21-to-2026-12-21).
+[What changed between surveys](#201-2026-11-21-to-2026-12-21) and
+[Looking ahead: 2.1](#looking-ahead-21).
 
 Still outstanding from the 2.0 checklist, because it belongs to the V2 bindings work rather than to a
 version bump: adding `duckdb_v2.h` to each `fetch_libduckdb_*.py` `files` list. The fetch scripts

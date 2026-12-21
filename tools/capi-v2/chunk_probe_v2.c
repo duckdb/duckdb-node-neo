@@ -19,7 +19,8 @@
  *      -o chunk_probe_v2 && ./chunk_probe_v2
  *
  * Measured against the 2.0 preview (2026-09-12), and unchanged against 2.0.1
- * (2026-11-21, through a factory from the connection):
+ * (2026-11-21, through a factory from the connection) and the 2.1.0 alpha at
+ * duckdb/duckdb@e8bb5f7 (2026-12-21):
  *
  *   borrowed column 1 type: VARIANT
  *
@@ -40,17 +41,13 @@
  * them unless the consumer opts in. */
 #define DUCKDB_V2_API_ALLOW_UNSTABLE 1
 #include <duckdb_v2.h>
-
-static duckdb_v2_str str(const char *s) {
-  duckdb_v2_str v; v.ptr = s; v.len = s ? strlen(s) : 0; return v;
-}
+#include "probe_v2_compat.h"
 
 #define CHECK(expr)                                                            \
   do {                                                                         \
     DUCKDB_V2_ERROR e = (expr);                                                \
     if (e != DUCKDB_V2_ERROR_NONE) {                                           \
-      duckdb_v2_str t = {NULL, 0};                                             \
-      if (err) duckdb_v2_error_info_get_text(err, &t);                         \
+      probe_str t = probe_error_text(err);                                     \
       printf("SETUP FAIL %s -> %d: %.*s\n", #expr, (int)e, (int)t.len,         \
              t.ptr ? t.ptr : "");                                              \
       return 1;                                                                \
@@ -71,8 +68,7 @@ static void try_chunk(duckdb_v2_factory_handle factory, const char *label,
            (unsigned long long)cols);
     duckdb_v2_data_chunk_destroy(&chunk);
   } else {
-    duckdb_v2_str t = {NULL, 0};
-    if (err) duckdb_v2_error_info_get_text(err, &t);
+    probe_str t = probe_error_text(err);
     printf(" msg=\"%.*s\"", (int)t.len, t.ptr ? t.ptr : "");
     if (err) duckdb_v2_error_info_destroy(&err);
   }
@@ -90,21 +86,20 @@ int main(void) {
   duckdb_v2_schema_handle schema = NULL;
   duckdb_v2_factory_handle factory = NULL;
 
-  duckdb_v2_str memory = str(":memory:");
   CHECK(duckdb_v2_environment_create(&env, &err));
   CHECK(duckdb_v2_instance_create(env, &instance, &err));
-  CHECK(duckdb_v2_instance_attach(instance, NULL, &memory, NULL, true, &err));
+  CHECK(probe_attach(instance, ":memory:", true, &err));
   CHECK(duckdb_v2_connection_create(instance, &conn, &err));
   CHECK(duckdb_v2_connection_get_factory(conn, &factory, &err));
-  CHECK(duckdb_v2_parse_sql(conn, "select 1 as i, 42::variant as v", true, &it, &err));
+  CHECK(probe_parse_sql(conn, "select 1 as i, 42::variant as v", true, &it, &err));
   CHECK(duckdb_v2_statement_iterator_next(it, &st, &err));
-  CHECK(duckdb_v2_statement_execute(conn, st, NULL, NULL, 0, &res, &err));
+  CHECK(probe_statement_execute(conn, st, &res, &err));
   CHECK(duckdb_v2_result_get_schema(res, &schema, &err));
 
-  duckdb_v2_identifier_t name = {NULL, 0};
+  probe_str name = {NULL, 0};
   duckdb_v2_logical_type_handle t_int = NULL, t_var = NULL;
-  CHECK(duckdb_v2_schema_get_field(schema, 0, &name, &t_int, &err));
-  CHECK(duckdb_v2_schema_get_field(schema, 1, &name, &t_var, &err));
+  CHECK(probe_schema_get_field(schema, 0, &name, &t_int, &err));
+  CHECK(probe_schema_get_field(schema, 1, &name, &t_var, &err));
 
   char text[128]; idx_t len = 0;
   CHECK(duckdb_v2_logical_type_to_text(t_var, text, sizeof(text), &len, &err));
@@ -129,8 +124,7 @@ int main(void) {
     printf(" collection=%s", coll ? "non-NULL" : "NULL");
     duckdb_v2_column_data_collection_destroy(&coll);
   } else {
-    duckdb_v2_str t = {NULL, 0};
-    if (cerr) duckdb_v2_error_info_get_text(cerr, &t);
+    probe_str t = probe_error_text(cerr);
     printf(" msg=\"%.*s\"", (int)t.len, t.ptr ? t.ptr : "");
     if (cerr) duckdb_v2_error_info_destroy(&cerr);
   }
