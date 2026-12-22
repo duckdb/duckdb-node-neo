@@ -1,4 +1,5 @@
 import duckdb from '@duckdb/node-bindings';
+import { littleEndian } from './dataAccessors';
 
 // This version of DuckDBValidity is almost 10x slower.
 // class DuckDBValidity {
@@ -25,9 +26,25 @@ import duckdb from '@duckdb/node-bindings';
  * through either is visible to both. `data` is null while every row is valid.
  */
 interface ValidityMask {
-  data: BigUint64Array | null;
-  /** Row count of the vector the mask covers, slices included. */
-  readonly itemCount: number;
+  data: Uint8Array | null;
+  /** Size of the whole mask, rounded up to a multiple of 64 bits. */
+  readonly byteLength: number;
+}
+
+// DuckDB stores validity in native-endian uint64_t words, low bit first.
+// Access one byte at a time to avoid BigInt arithmetic for every row.
+function byteIndex(data: Uint8Array, bit: number): number {
+  // Keep the errors the BigInt operations raised. Number bitwise operations
+  // would truncate a fractional index or treat a missing byte as zero.
+  if (!Number.isInteger(bit)) {
+    throw new RangeError(`Validity bit index is not an integer: ${bit}`);
+  }
+  if (bit < 0 || bit >= data.length * 8) {
+    throw new TypeError(`Validity bit index out of range: ${bit}`);
+  }
+  const byte = Math.floor(bit / 8);
+  // On big-endian hosts, reverse the eight bytes within each word.
+  return littleEndian ? byte : (byte ^ 7) >>> 0;
 }
 
 export class DuckDBValidity {
@@ -41,12 +58,9 @@ export class DuckDBValidity {
     vector: duckdb.Vector,
     itemCount: number
   ): DuckDBValidity {
-    const uint64Count = Math.ceil(itemCount / 64);
-    const bytes = duckdb.vector_get_validity(vector, uint64Count * 8);
-    const data = bytes
-      ? new BigUint64Array(bytes.buffer, bytes.byteOffset, uint64Count)
-      : null;
-    return new DuckDBValidity({ data, itemCount }, 0);
+    const byteLength = Math.ceil(itemCount / 64) * 8;
+    const data = duckdb.vector_get_validity(vector, byteLength);
+    return new DuckDBValidity({ data, byteLength }, 0);
   }
   public itemValid(itemIndex: number): boolean {
     const { data } = this.mask;
@@ -54,35 +68,23 @@ export class DuckDBValidity {
       return true;
     }
     const bit = this.offset + itemIndex;
-    return (
-      (data[Math.floor(bit / 64)] & (BigInt(1) << BigInt(bit % 64))) !==
-      BigInt(0)
-    );
+    const index = byteIndex(data, bit);
+    return (data[index] & (1 << (bit & 7))) !== 0;
   }
   public setItemValid(itemIndex: number, valid: boolean) {
     if (!this.mask.data && !valid) {
-      // An item is being set to invalid and we don't have a data buffer, so create it, sized for the whole mask rather
-      // than this slice of it. If an item is being set to valid and we don't have a data buffer, then there's nothing to
-      // do; a null data buffer indicates all items are valid.
-      const uint64Count = Math.ceil(this.mask.itemCount / 64);
-      const buffer = new ArrayBuffer(uint64Count * 8);
-      this.mask.data = new BigUint64Array(buffer, 0, uint64Count);
-      // Initialize to all items to valid.
-      this.mask.data.fill(0xffffffffffffffffn);
+      // The first NULL allocates the whole mask, even when set through a slice.
+      this.mask.data = new Uint8Array(this.mask.byteLength).fill(0xff);
     }
     const { data } = this.mask;
     if (data) {
       const bit = this.offset + itemIndex;
-      const uint64Index = Math.floor(bit / 64);
-      const uint64WithBitSet = BigInt(1) << BigInt(bit % 64);
+      const index = byteIndex(data, bit);
+      const bitMask = 1 << (bit & 7);
       if (valid) {
-        if ((data[uint64Index] & uint64WithBitSet) === 0n) {
-          data[uint64Index] |= uint64WithBitSet;
-        }
+        data[index] |= bitMask;
       } else {
-        if ((data[uint64Index] & uint64WithBitSet) !== 0n) {
-          data[uint64Index] &= ~uint64WithBitSet;
-        }
+        data[index] &= ~bitMask;
       }
     }
   }

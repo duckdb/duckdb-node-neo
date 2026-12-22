@@ -201,6 +201,49 @@ test('a NULL written through a slice is stored in the slice\'s row', async () =>
   });
 });
 
+test('a slice reads and updates validity across byte and word boundaries', async () => {
+  await withConnection(async (connection) => {
+    const result = await connection.run(
+      `select case when i in (7, 63, 65) then null else i::integer end
+       from range(67) t(i)`
+    );
+    const chunk = result.getChunk(0);
+    const parent = chunk.getColumnVector(0);
+    expect(parent.slice(6, 4).toArray()).toEqual([6, null, 8, 9]);
+    const slice = parent.slice(62, 5);
+    expect(slice.toArray()).toEqual([62, null, 64, null, 66]);
+
+    slice.setItem(1, 63);
+    parent.setItem(64, null);
+    expect(parent.getItem(63)).toBe(63);
+    expect(slice.toArray()).toEqual([62, 63, null, null, 66]);
+    slice.flush();
+
+    await connection.run(`create table t (v INTEGER)`);
+    const appender = await connection.createAppender('t');
+    appender.appendDataChunk(chunk);
+    appender.closeSync();
+    const stored = await connection.runAndReadAll(
+      `select rowid from t where v is null order by rowid`
+    );
+    expect(stored.getRowsJS()).toEqual([[7n], [64n], [65n]]);
+  });
+});
+
+test('invalid bit indices leave the validity mask unchanged', () => {
+  const chunk = DuckDBDataChunk.create([INTEGER]);
+  chunk.setColumns([[10, 20, null]]);
+  const vector = chunk.getColumnVector(0);
+  for (const index of [-1, 64]) {
+    expect(() => vector.getItem(index)).toThrow(TypeError);
+    expect(() => vector.setItem(index, null)).toThrow(TypeError);
+  }
+  expect(() => vector.getItem(1.5)).toThrow(RangeError);
+  expect(() => vector.setItem(1.5, null)).toThrow(RangeError);
+  expect(() => vector.setItem(2.5, 99)).toThrow(RangeError);
+  expect(vector.toArray()).toEqual([10, 20, null]);
+});
+
 test('writes through slices of STRUCT and ARRAY columns land in place', async () => {
   await withConnection(async (connection) => {
     const types = [STRUCT({ a: INTEGER, b: VARCHAR }), ARRAY(INTEGER, 2)];
