@@ -100,6 +100,9 @@ export class DuckDBStructVector extends DuckDBVector<DuckDBStructValue> {
    * Sets whether the top-level row at `itemIndex` is non-NULL, leaving its
    * entries as they are. Useful with `setItemValue`, which sets one entry
    * and does not change the row's validity.
+   *
+   * To write NULL, use `setItem(itemIndex, null)`, which also sets the
+   * entries to NULL. DuckDB can still read the entries of a NULL row.
    */
   public setItemValid(itemIndex: number, valid: boolean) {
     this.validity.setItemValid(itemIndex, valid);

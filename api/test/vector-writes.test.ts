@@ -362,6 +362,64 @@ test('a NULL UNION is stored as NULL', async () => {
   });
 });
 
+test('a NULL written over a UNION clears its tag and members', async () => {
+  await withConnection(async (connection) => {
+    const chunk = DuckDBDataChunk.create([unionType]);
+    chunk.setRows([[unionN], [unionS]]);
+    const vector = chunk.getColumnVector(0);
+    vector.setItem(0, null);
+    vector.setItem(1, null);
+    vector.flush();
+    await storeChunk(connection, unionType, chunk);
+    expect(
+      await queryRows(
+        connection,
+        `select v is null, union_tag(v), v.n, v.s from t`
+      )
+    ).toEqual([
+      [true, null, null, null],
+      [true, null, null, null],
+    ]);
+  });
+});
+
+test('an unknown UNION tag is an error and leaves the row unchanged', async () => {
+  await withConnection(async (connection) => {
+    const chunk = DuckDBDataChunk.create([unionType]);
+    chunk.setRows([[unionN], [null]]);
+    const vector = chunk.getColumnVector(0);
+    for (const row of [0, 1]) {
+      expect(() => vector.setItem(row, unionValue('nope', 5))).toThrowError(
+        'Tag "nope" is not a member of UNION("n" INTEGER, "s" VARCHAR)'
+      );
+    }
+    vector.flush();
+    await storeChunk(connection, unionType, chunk);
+    expect(await queryRows(connection, `select v, v is null from t`)).toEqual([
+      [unionN, false],
+      [null, true],
+    ]);
+  });
+});
+
+test('a UNION can have a member named "tag"', async () => {
+  await withConnection(async (connection) => {
+    const type = UNION({ n: INTEGER, tag: VARCHAR });
+    const rows = [[unionValue('tag', 'a')], [unionN], [null]];
+    const chunk = DuckDBDataChunk.create([type]);
+    chunk.setRows(rows);
+    await storeChunk(connection, type, chunk);
+    expect(await queryRows(connection, `select v from t`)).toEqual(rows);
+    expect(
+      await queryRows(connection, `select union_tag(v), v is null from t`)
+    ).toEqual([
+      ['tag', false],
+      ['n', false],
+      [null, true],
+    ]);
+  });
+});
+
 test('a UNION written over a NULL row replaces it', async () => {
   await withConnection(async (connection) => {
     const cases: [DuckDBType, string, DuckDBValue][] = [
