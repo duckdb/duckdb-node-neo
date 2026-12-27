@@ -10,15 +10,18 @@ import {
   DuckDBType,
   DuckDBValue,
   ARRAY,
+  FLOAT,
   GEOMETRY,
   INTEGER,
   LIST,
+  MAP,
   STRUCT,
   VARCHAR,
   arrayValue,
   bitValue,
   blobValue,
   listValue,
+  mapValue,
   structValue,
 } from '../src';
 import { getBigNumFromBytes } from '../src/vectors/dataAccessors';
@@ -343,4 +346,38 @@ test('a LIST vector and its slices see each other\'s writes', async () => {
       listValue(['a string longer than twelve bytes', 'b'])
     );
   });
+});
+
+test('a MAP vector and its slices see each other\'s writes', async () => {
+  await withConnection(async (connection) => {
+    await assertSliceWrites(
+      connection,
+      MAP(VARCHAR, INTEGER),
+      mapValue([{ key: 'a', value: 1 }]),
+      mapValue([
+        { key: 'b', value: 2 },
+        { key: 'c', value: null },
+      ])
+    );
+  });
+});
+
+test('a MAP reads the stored values again after a slice flushes', () => {
+  const chunk = DuckDBDataChunk.create([MAP(VARCHAR, FLOAT)]);
+  const original = mapValue([{ key: 'a', value: 1 }]);
+  chunk.setRows([[original], [original], [original]]);
+  const parent = chunk.getColumnVector(0);
+  const slice = parent.slice(1, 2);
+  const updated = mapValue([{ key: 'b', value: 0.1 }]);
+  parent.setItem(0, updated);
+  slice.setItem(0, mapValue([]));
+  slice.setItem(1, updated);
+  slice.setItem(1, null);
+  expect(parent.toArray()).toEqual([updated, mapValue([]), null]);
+  slice.flush();
+  expect(parent.toArray()).toEqual([
+    mapValue([{ key: 'b', value: Math.fround(0.1) }]),
+    mapValue([]),
+    null,
+  ]);
 });

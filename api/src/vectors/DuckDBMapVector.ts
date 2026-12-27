@@ -7,6 +7,7 @@ import {
 import {
   DuckDBMapEntry,
   DuckDBMapValue,
+  DuckDBStructValue,
   listValue,
   structValue,
 } from '../values';
@@ -18,10 +19,21 @@ import { DuckDBStructVector } from './DuckDBStructVector';
 export class DuckDBMapVector extends DuckDBVector<DuckDBMapValue> {
   private readonly mapType: DuckDBMapType;
   private readonly listVector: DuckDBListVector;
-  private constructor(mapType: DuckDBMapType, listVector: DuckDBListVector) {
+  // The LIST child vector only reflects writes after flush. Share the entries
+  // handed to the LIST across slices, indexed from the root vector's first row.
+  private readonly pendingEntries: (DuckDBStructValue[] | undefined)[];
+  private readonly itemOffset: number;
+  private constructor(
+    mapType: DuckDBMapType,
+    listVector: DuckDBListVector,
+    pendingEntries: (DuckDBStructValue[] | undefined)[] = [],
+    itemOffset = 0
+  ) {
     super();
     this.mapType = mapType;
     this.listVector = listVector;
+    this.pendingEntries = pendingEntries;
+    this.itemOffset = itemOffset;
   }
   protected static fromRawVector(
     mapType: DuckDBMapType,
@@ -46,6 +58,12 @@ export class DuckDBMapVector extends DuckDBVector<DuckDBMapValue> {
     return this.listVector.itemCount;
   }
   public override getItem(itemIndex: number): DuckDBMapValue | null {
+    const pending = this.pendingEntries[this.itemOffset + itemIndex];
+    if (pending) {
+      return new DuckDBMapValue(
+        pending.map(({ entries }) => ({ key: entries.key, value: entries.value }))
+      );
+    }
     const itemVector = this.listVector.getItemVector(itemIndex);
     if (!itemVector) {
       return null;
@@ -63,26 +81,22 @@ export class DuckDBMapVector extends DuckDBVector<DuckDBMapValue> {
     return new DuckDBMapValue(entries);
   }
   public override setItem(itemIndex: number, value: DuckDBMapValue | null) {
-    if (value != null) {
-      this.listVector.setItem(
-        itemIndex,
-        listValue(
-          value.entries.map((entry) =>
-            structValue({ 'key': entry.key, 'value': entry.value })
-          )
-        )
-      );
-    } else {
-      this.listVector.setItem(itemIndex, null);
-    }
+    const entries = value?.entries.map((entry) =>
+      structValue({ key: entry.key, value: entry.value })
+    );
+    this.listVector.setItem(itemIndex, entries ? listValue(entries) : null);
+    this.pendingEntries[this.itemOffset + itemIndex] = entries;
   }
   public override flush() {
     this.listVector.flush();
+    this.pendingEntries.length = 0;
   }
   public override slice(offset: number, length: number): DuckDBMapVector {
     return new DuckDBMapVector(
       this.mapType,
-      this.listVector.slice(offset, length)
+      this.listVector.slice(offset, length),
+      this.pendingEntries,
+      this.itemOffset + offset
     );
   }
 }
