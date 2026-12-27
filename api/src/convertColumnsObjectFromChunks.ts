@@ -1,5 +1,6 @@
 import { DuckDBDataChunk } from './DuckDBDataChunk';
 import { DuckDBValueConverter } from './DuckDBValueConverter';
+import { setProperty } from './objectProperties';
 
 export function convertColumnsObjectFromChunks<T>(
   chunks: readonly DuckDBDataChunk[],
@@ -8,7 +9,7 @@ export function convertColumnsObjectFromChunks<T>(
 ): Record<string, (T | null)[]> {
   const convertedColumnsObject: Record<string, (T | null)[]> = {};
   for (const columnName of columnNames) {
-    convertedColumnsObject[columnName] = [];
+    setProperty(convertedColumnsObject, columnName, []);
   }
   if (chunks.length === 0) {
     return convertedColumnsObject;

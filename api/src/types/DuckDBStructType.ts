@@ -21,7 +21,9 @@ export class DuckDBStructType extends BaseDuckDBType<DuckDBTypeId.STRUCT> {
     }
     this.entryNames = entryNames;
     this.entryTypes = entryTypes;
-    const entryIndexes: Record<string, number> = {};
+    // Null prototype, so that an entry name such as '__proto__' can be indexed,
+    // and an unknown one such as 'toString' doesn't find an inherited property.
+    const entryIndexes: Record<string, number> = Object.create(null);
     for (let i = 0; i < entryNames.length; i++) {
       entryIndexes[entryNames[i]] = i;
     }

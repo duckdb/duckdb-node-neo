@@ -40,6 +40,7 @@ import {
   VARIANT,
 } from '../DuckDBType';
 import { DuckDBTypeId } from '../DuckDBTypeId';
+import { setProperty } from '../objectProperties';
 import { typeForValue } from '../typeForValue';
 import {
   DuckDBBitValue,
@@ -501,8 +502,8 @@ export class DuckDBVariantVector extends DuckDBVector<DuckDBVariantValue> {
           ) as string;
           const valIdx = this.valuesIdxVec.getItem(entryAbs) as number;
           const child = this.decodeNode(valIdx, row);
-          entries[keyStr] = child.value;
-          fields[keyStr] = child.type;
+          setProperty(entries, keyStr, child.value);
+          setProperty(fields, keyStr, child.type);
         }
         return {
           value: new DuckDBStructValue(entries),

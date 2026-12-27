@@ -2,6 +2,7 @@ import duckdb from '@duckdb/node-bindings';
 import {
   DuckDBStructType,
 } from '../DuckDBType';
+import { getProperty, setProperty } from '../objectProperties';
 import {
   DuckDBStructValue,
   DuckDBValue,
@@ -65,8 +66,11 @@ export class DuckDBStructVector extends DuckDBVector<DuckDBStructValue> {
     const entries: { [name: string]: DuckDBValue } = {};
     const entryCount = this.structType.entryCount;
     for (let i = 0; i < entryCount; i++) {
-      entries[this.structType.entryNames[i]] =
-        this.entryVectors[i].getItem(itemIndex);
+      setProperty(
+        entries,
+        this.structType.entryNames[i],
+        this.entryVectors[i].getItem(itemIndex)
+      );
     }
     return new DuckDBStructValue(entries);
   }
@@ -113,7 +117,7 @@ export class DuckDBStructVector extends DuckDBVector<DuckDBStructValue> {
       for (let i = 0; i < entryCount; i++) {
         this.entryVectors[i].setItem(
           itemIndex,
-          value.entries[this.structType.entryNames[i]]
+          getProperty(value.entries, this.structType.entryNames[i]) ?? null
         );
       }
       this.validity.setItemValid(itemIndex, true);

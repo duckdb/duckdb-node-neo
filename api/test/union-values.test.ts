@@ -3,6 +3,7 @@ import {
   ARRAY,
   DECIMAL,
   DuckDBConnection,
+  DuckDBDataChunk,
   DuckDBType,
   DuckDBUnionType,
   DuckDBValue,
@@ -18,6 +19,7 @@ import {
   VARIANT,
   decimalValue,
   geometryValue,
+  jsToDuckDBValue,
   listValue,
   structValue,
   unionValue,
@@ -242,4 +244,79 @@ describe('UNION values', () => {
       }
     });
   }
+});
+
+describe('UNION tags named like inherited properties', () => {
+  const type = new DuckDBUnionType(
+    ['n', '__proto__', 'toString'],
+    [INTEGER, VARCHAR, VARCHAR]
+  );
+  const members: [string, string | number][] = [
+    ['n', 42],
+    ['__proto__', 'x'],
+    ['toString', 'y'],
+  ];
+  const values = members.map(([tag, value]) => unionValue(tag, value));
+
+  test('memberIndexForTag and memberTypeForTag', () => {
+    assert.strictEqual(type.memberIndexForTag('__proto__'), 1);
+    assert.strictEqual(type.memberTypeForTag('__proto__'), VARCHAR);
+    for (const tag of ['__proto__', 'toString', 'constructor']) {
+      assert.isUndefined(N_OR_S.memberIndexForTag(tag));
+      assert.isUndefined(N_OR_S.memberTypeForTag(tag));
+    }
+  });
+
+  for (const [name, write] of Object.entries(writers)) {
+    for (const [tag, value] of members) {
+      test(`${name} ${tag}`, async () => {
+        await withConnection(async (connection) => {
+          await write(connection, type, unionValue(tag, value));
+          const reader = await connection.runAndReadAll(
+            'select v, union_tag(v)::varchar from t'
+          );
+          assert.deepEqual(reader.getRows(), [[unionValue(tag, value), tag]]);
+        });
+      });
+    }
+  }
+
+  test('write through a data chunk', () => {
+    const chunk = DuckDBDataChunk.create([type]);
+    chunk.setRows(values.map((value) => [value]));
+    assert.deepEqual(chunk.getColumnValues(0), values);
+  });
+
+  test('convert to JS and JSON', async () => {
+    await withConnection(async (connection) => {
+      const reader = await connection.runAndReadAll(
+        'select unnest($1) as v',
+        [listValue(values)],
+        [LIST(type)]
+      );
+      const objects = members.map(([tag, value]) => [{ tag, value }]);
+      assert.deepEqual(reader.getRowsJS(), objects);
+      assert.deepEqual(reader.getRowsJson(), objects);
+    });
+  });
+
+  test('convert from JS', () => {
+    assert.deepEqual(
+      members.map(([tag, value]) => jsToDuckDBValue({ tag, value }, type)),
+      values
+    );
+  });
+
+  test('unknown tag', () => {
+    for (const tag of ['__proto__', 'toString', 'constructor']) {
+      const message = `Tag "${tag}" is not a member of ${N_OR_S}`;
+      const chunk = DuckDBDataChunk.create([N_OR_S]);
+      expect(() => chunk.setRows([[unionValue(tag, 'x')]])).toThrowError(
+        new Error(message)
+      );
+      expect(() => jsToDuckDBValue({ tag, value: 'x' }, N_OR_S)).toThrowError(
+        new Error(message)
+      );
+    }
+  });
 });
