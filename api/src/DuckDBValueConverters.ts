@@ -8,6 +8,7 @@ import {
 } from './DuckDBType';
 import { DuckDBTypeId } from './DuckDBTypeId';
 import { DuckDBValueConverter } from './DuckDBValueConverter';
+import { setProperty } from './objectProperties';
 import { typeForValue } from './typeForValue';
 import {
   DuckDBArrayValue,
@@ -297,10 +298,10 @@ export function objectFromStructValue<T>(
   if (value instanceof DuckDBStructValue && type instanceof DuckDBStructType) {
     const result: { [key: string]: T | null } = {};
     for (const key in value.entries) {
-      result[key] = converter(
-        value.entries[key],
-        type.typeForEntry(key),
-        converter
+      setProperty(
+        result,
+        key,
+        converter(value.entries[key], type.typeForEntry(key), converter)
       );
     }
     return result;
@@ -430,7 +431,11 @@ function convertVariantInner<T>(
   if (value instanceof DuckDBStructValue) {
     const result: { [key: string]: T | null } = {};
     for (const key in value.entries) {
-      result[key] = convertVariantInner(value.entries[key], converter);
+      setProperty(
+        result,
+        key,
+        convertVariantInner(value.entries[key], converter)
+      );
     }
     return result as unknown as T;
   }

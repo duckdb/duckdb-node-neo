@@ -27,6 +27,7 @@ import {
 } from './DuckDBType';
 import { DuckDBTypeId } from './DuckDBTypeId';
 import { StatementType } from './enums';
+import { getProperty } from './objectProperties';
 import { typeForValue } from './typeForValue';
 import {
   arrayValue,
@@ -332,7 +333,7 @@ export class DuckDBPreparedStatement {
         this.bindValue(
           this.parameterIndex(key),
           values[key],
-          typesIsRecord ? types[key] : undefined
+          typesIsRecord ? getProperty(types, key) : undefined
         );
       }
     }

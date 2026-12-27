@@ -132,11 +132,11 @@ export class DuckDBResult {
   public deduplicatedColumnNames(): string[] {
     const outputColumnNames: string[] = [];
     const columnCount = this.columnCount;
-    const columnNameCount: { [columnName: string]: number } = {};
+    const columnNameCount = new Map<string, number>();
     for (let columnIndex = 0; columnIndex < columnCount; columnIndex++) {
       const inputColumnName = this.columnName(columnIndex);
-      const nameCount = (columnNameCount[inputColumnName] || 0) + 1;
-      columnNameCount[inputColumnName] = nameCount;
+      const nameCount = (columnNameCount.get(inputColumnName) ?? 0) + 1;
+      columnNameCount.set(inputColumnName, nameCount);
       if (nameCount > 1) {
         outputColumnNames.push(`${inputColumnName}:${nameCount - 1}`);
       } else {

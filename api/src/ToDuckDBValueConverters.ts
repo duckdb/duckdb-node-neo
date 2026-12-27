@@ -8,6 +8,7 @@ import {
   DuckDBUnionType,
 } from './DuckDBType';
 import { ToDuckDBValueConverter } from './ToDuckDBValueConverter';
+import { hasProperty, setProperty } from './objectProperties';
 import {
   DuckDBBitValue,
   DuckDBBlobValue,
@@ -240,13 +241,13 @@ export function structValueFromObject<T>(
   const entryValues = value as Readonly<Record<string, T>>;
   const entries: Record<string, DuckDBValue> = {};
   for (const key of type.entryNames) {
-    if (!(key in entryValues)) {
+    if (!hasProperty(entryValues, key)) {
       throw new Error(`Missing entry for struct key: ${key}`);
     }
-    entries[key] = converter(
-      entryValues[key],
-      type.typeForEntry(key),
-      converter
+    setProperty(
+      entries,
+      key,
+      converter(entryValues[key], type.typeForEntry(key), converter)
     );
   }
   return structValue(entries);
