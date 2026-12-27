@@ -129,21 +129,31 @@ export class DuckDBResult {
     return columnNames;
   }
 
+  /**
+   * The column names, with repeated names made unique. The first column with a
+   * given name keeps it; later ones get a suffix of `:1`, `:2`, and so on,
+   * skipping any that would match the name of another column.
+   */
   public deduplicatedColumnNames(): string[] {
-    const outputColumnNames: string[] = [];
-    const columnCount = this.columnCount;
-    const columnNameCount: { [columnName: string]: number } = {};
-    for (let columnIndex = 0; columnIndex < columnCount; columnIndex++) {
-      const inputColumnName = this.columnName(columnIndex);
-      const nameCount = (columnNameCount[inputColumnName] || 0) + 1;
-      columnNameCount[inputColumnName] = nameCount;
-      if (nameCount > 1) {
-        outputColumnNames.push(`${inputColumnName}:${nameCount - 1}`);
-      } else {
-        outputColumnNames.push(inputColumnName);
+    const inputColumnNames = this.columnNames();
+    const usedColumnNames = new Set(inputColumnNames);
+    // The last suffix used for each name; 0 if the name was not yet repeated.
+    const lastSuffixes = new Map<string, number>();
+    return inputColumnNames.map((inputColumnName) => {
+      let suffix = lastSuffixes.get(inputColumnName);
+      if (suffix === undefined) {
+        lastSuffixes.set(inputColumnName, 0);
+        return inputColumnName;
       }
-    }
-    return outputColumnNames;
+      let outputColumnName: string;
+      do {
+        suffix++;
+        outputColumnName = `${inputColumnName}:${suffix}`;
+      } while (usedColumnNames.has(outputColumnName));
+      lastSuffixes.set(inputColumnName, suffix);
+      usedColumnNames.add(outputColumnName);
+      return outputColumnName;
+    });
   }
 
   public columnTypeId(columnIndex: number): DuckDBTypeId {

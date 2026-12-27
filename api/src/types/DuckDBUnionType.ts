@@ -20,7 +20,9 @@ export class DuckDBUnionType extends BaseDuckDBType<DuckDBTypeId.UNION> {
         tags length (${memberTags.length}) does not match valueTypes length (${memberTypes.length})`);
     }
     this.memberTags = memberTags;
-    const tagMemberIndexes: Record<string, number> = {};
+    // Null prototype, so that a tag such as '__proto__' can be indexed, and an
+    // unknown tag such as 'toString' doesn't find an inherited property.
+    const tagMemberIndexes: Record<string, number> = Object.create(null);
     for (let i = 0; i < memberTags.length; i++) {
       tagMemberIndexes[memberTags[i]] = i;
     }

@@ -10,12 +10,14 @@ import {
   DuckDBType,
   DuckDBValue,
   ARRAY,
+  BIGINT,
   FLOAT,
   GEOMETRY,
   INTEGER,
   LIST,
   MAP,
   STRUCT,
+  UNION,
   VARCHAR,
   arrayValue,
   bitValue,
@@ -23,6 +25,8 @@ import {
   listValue,
   mapValue,
   structValue,
+  unionValue,
+  variantValue,
 } from '../src';
 import { getBigNumFromBytes } from '../src/vectors/dataAccessors';
 import { withConnection } from './util/testHelpers';
@@ -322,6 +326,263 @@ async function assertSliceWrites(
     name
   ).toEqual([a, b, b, b].map(String));
 }
+
+// JS reads return null for a UNION whose tag is NULL, even if DuckDB counts the
+// row as non-NULL, so these tests also check NULLs in SQL.
+const unionType = UNION({ n: INTEGER, s: VARCHAR });
+const unionN = unionValue('n', 1);
+const unionS = unionValue('s', 'a string longer than twelve bytes');
+
+async function storeChunk(
+  connection: DuckDBConnection,
+  type: DuckDBType,
+  chunk: DuckDBDataChunk
+) {
+  await connection.run(`create or replace table t (v ${type})`);
+  const appender = await connection.createAppender('t');
+  appender.appendDataChunk(chunk);
+  appender.closeSync();
+}
+
+async function queryRows(connection: DuckDBConnection, sql: string) {
+  return (await connection.runAndReadAll(sql)).getRows();
+}
+
+test('a NULL UNION is stored as NULL', async () => {
+  await withConnection(async (connection) => {
+    // A NULL member does not make the UNION itself NULL.
+    const rows = [[unionN], [null], [unionValue('s', null)]];
+    const chunk = DuckDBDataChunk.create([unionType]);
+    chunk.setRows(rows);
+    await storeChunk(connection, unionType, chunk);
+    expect(await queryRows(connection, `select v from t`)).toEqual(rows);
+    expect(await queryRows(connection, `select v is null from t`)).toEqual([
+      [false],
+      [true],
+      [false],
+    ]);
+    expect(await queryRows(connection, `select count(v) from t`)).toEqual([
+      [2n],
+    ]);
+  });
+});
+
+test('a NULL written over a UNION clears its tag and members', async () => {
+  await withConnection(async (connection) => {
+    const chunk = DuckDBDataChunk.create([unionType]);
+    chunk.setRows([[unionN], [unionS]]);
+    const vector = chunk.getColumnVector(0);
+    vector.setItem(0, null);
+    vector.setItem(1, null);
+    vector.flush();
+    await storeChunk(connection, unionType, chunk);
+    expect(
+      await queryRows(
+        connection,
+        `select v is null, union_tag(v), v.n, v.s from t`
+      )
+    ).toEqual([
+      [true, null, null, null],
+      [true, null, null, null],
+    ]);
+  });
+});
+
+test('an unknown UNION tag is an error and leaves the row unchanged', async () => {
+  await withConnection(async (connection) => {
+    const chunk = DuckDBDataChunk.create([unionType]);
+    chunk.setRows([[unionN], [null]]);
+    const vector = chunk.getColumnVector(0);
+    for (const row of [0, 1]) {
+      expect(() => vector.setItem(row, unionValue('nope', 5))).toThrowError(
+        'Tag "nope" is not a member of UNION("n" INTEGER, "s" VARCHAR)'
+      );
+    }
+    vector.flush();
+    await storeChunk(connection, unionType, chunk);
+    expect(await queryRows(connection, `select v, v is null from t`)).toEqual([
+      [unionN, false],
+      [null, true],
+    ]);
+  });
+});
+
+test('a UNION can have a member named "tag"', async () => {
+  await withConnection(async (connection) => {
+    const type = UNION({ n: INTEGER, tag: VARCHAR });
+    const rows = [[unionValue('tag', 'a')], [unionN], [null]];
+    const chunk = DuckDBDataChunk.create([type]);
+    chunk.setRows(rows);
+    await storeChunk(connection, type, chunk);
+    expect(await queryRows(connection, `select v from t`)).toEqual(rows);
+    expect(
+      await queryRows(connection, `select union_tag(v), v is null from t`)
+    ).toEqual([
+      ['tag', false],
+      ['n', false],
+      [null, true],
+    ]);
+  });
+});
+
+test('a UNION written over a NULL row replaces it', async () => {
+  await withConnection(async (connection) => {
+    const cases: [DuckDBType, string, DuckDBValue][] = [
+      [unionType, `null::${unionType}`, unionS],
+      [
+        STRUCT({ u: unionType }),
+        `{'u': null::${unionType}}`,
+        structValue({ u: unionS }),
+      ],
+    ];
+    for (const [type, sql, value] of cases) {
+      const result = await connection.run(`select ${sql} as v from range(2)`);
+      const chunk = result.getChunk(0);
+      const vector = chunk.getColumnVector(0);
+      const untouched = vector.getItem(1);
+      vector.setItem(0, value);
+      for (const when of ['before flush', 'after flush']) {
+        expect(vector.toArray(), `${type} ${when}`).toEqual([value, untouched]);
+        vector.flush();
+      }
+      await storeChunk(connection, type, chunk);
+      expect(await queryRows(connection, `select v from t`)).toEqual([
+        [value],
+        [untouched],
+      ]);
+    }
+  });
+});
+
+test('a UNION vector and its slices see each other\'s NULLs', async () => {
+  await withConnection(async (connection) => {
+    // For each type, a value holding a NULL UNION, one holding none, and the
+    // SQL for whether the UNION in `v` is NULL.
+    const cases: [DuckDBType, DuckDBValue, DuckDBValue, string][] = [
+      [unionType, null, unionN, 'v is null'],
+      [
+        STRUCT({ u: unionType }),
+        structValue({ u: null }),
+        structValue({ u: unionN }),
+        'v.u is null',
+      ],
+      [
+        LIST(unionType),
+        listValue([unionN, null]),
+        listValue([unionN, unionS]),
+        'v[2] is null',
+      ],
+    ];
+    for (const [type, withNull, withoutNull, isNull] of cases) {
+      const nulls = () => queryRows(connection, `select ${isNull} from t`);
+      await assertSliceWrites(connection, type, withNull, withoutNull);
+      expect(await nulls(), String(type)).toEqual([
+        [true],
+        [false],
+        [false],
+        [false],
+      ]);
+      await assertSliceWrites(connection, type, withoutNull, withNull);
+      expect(await nulls(), String(type)).toEqual([
+        [false],
+        [true],
+        [true],
+        [true],
+      ]);
+    }
+  });
+});
+
+// Writes row 2 of a six-row query result and flushes, through the parent or one
+// of its slices, then reads every row through all of them and from DuckDB. The
+// rows are not read before the flush.
+async function assertFlushKeepsOtherRows(
+  connection: DuckDBConnection,
+  sql: string,
+  written: DuckDBValue
+) {
+  const expected = (await queryRows(connection, sql)).map(([v]) => v);
+  expect(expected.length).toBe(6);
+  expected[2] = written;
+
+  for (const writer of ['parent', 'slice', 'sibling', 'sliceOfSlice']) {
+    const chunk = (await connection.run(sql)).getChunk(0);
+    const parent = chunk.getColumnVector(0);
+    const type = parent.type;
+    const slice = parent.slice(1, 4); // rows 1..4
+    const views = {
+      parent: { vector: parent, firstRow: 0 },
+      slice: { vector: slice, firstRow: 1 },
+      sibling: { vector: parent.slice(2, 4), firstRow: 2 }, // rows 2..5
+      sliceOfSlice: { vector: slice.slice(1, 3), firstRow: 2 }, // rows 2..4
+    };
+    const { vector, firstRow } = views[writer as keyof typeof views];
+    vector.setItem(2 - firstRow, written);
+    vector.flush();
+    for (const [reader, view] of Object.entries(views)) {
+      expect(
+        view.vector.toArray(),
+        `${type} written through ${writer}, read through ${reader}`
+      ).toEqual(
+        expected.slice(view.firstRow, view.firstRow + view.vector.itemCount)
+      );
+    }
+
+    await storeChunk(connection, type, chunk);
+    expect(
+      (await queryRows(connection, 'select v from t')).map(([v]) => v),
+      `${type} written through ${writer}, stored`
+    ).toEqual(expected);
+  }
+}
+
+// Fewer and more nodes than each of the rows below, so that a flush moves the
+// offsets of the later rows down or up.
+const shortVariant = variantValue(9, INTEGER);
+const longVariant = variantValue(
+  structValue({
+    p: listValue([1n, 2n, 3n, 4n, 5n]),
+    q: 6,
+    r: 7,
+    s: 8,
+    t: 9,
+  }),
+  STRUCT({ p: LIST(BIGINT), q: INTEGER, r: INTEGER, s: INTEGER, t: INTEGER })
+);
+
+const variantArrayRows = `
+  select [i, i + 1, i + 2]::VARIANT as v from range(10, 70, 10) t(i)`;
+
+// Each row has its own keys, so that reading another row's keys shows.
+const variantObjectRows = `
+  select v from (values
+    (0, {'a': 1, 'b': 'one'}::VARIANT),
+    (1, {'c': 2, 'd': [20, 21]}::VARIANT),
+    (2, {'e': 3, 'f': 'three'}::VARIANT),
+    (3, {'g': 4, 'h': {'i': 40, 'j': 'four'}}::VARIANT),
+    (4, {'k': 5, 'l': [50, 51, 52]}::VARIANT),
+    (5, {'m': 6, 'n': 'a string longer than twelve bytes'}::VARIANT)
+  ) t(i, v) order by i`;
+
+test('flushing a VARIANT vector or its slice keeps the other rows', async () => {
+  await withConnection(async (connection) => {
+    for (const sql of [variantArrayRows, variantObjectRows]) {
+      await assertFlushKeepsOtherRows(connection, sql, shortVariant);
+      await assertFlushKeepsOtherRows(connection, sql, longVariant);
+    }
+  });
+});
+
+test('flushing a STRUCT with a VARIANT entry keeps the other rows', async () => {
+  await withConnection(async (connection) => {
+    for (const rows of [variantArrayRows, variantObjectRows]) {
+      const sql = `select {'v': v, 'n': 1} as v from (${rows})`;
+      for (const v of [shortVariant, longVariant]) {
+        await assertFlushKeepsOtherRows(connection, sql, structValue({ v, n: 2 }));
+      }
+    }
+  });
+});
 
 test('a string vector and its slices see each other\'s writes', async () => {
   await withConnection(async (connection) => {

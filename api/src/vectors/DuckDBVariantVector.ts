@@ -40,6 +40,7 @@ import {
   VARIANT,
 } from '../DuckDBType';
 import { DuckDBTypeId } from '../DuckDBTypeId';
+import { setProperty } from '../objectProperties';
 import { typeForValue } from '../typeForValue';
 import {
   DuckDBBitValue,
@@ -118,13 +119,6 @@ export class DuckDBVariantVector extends DuckDBVector<DuckDBVariantValue> {
   private readonly childrenList: DuckDBListVector;
   private readonly valuesList: DuckDBListVector;
   private readonly dataBlob: DuckDBBlobVector;
-  // The lists' child vectors: flushing a list replaces its child vector, so
-  // these are rebound after every flush.
-  private keysEntry!: DuckDBVarCharVector;
-  private keysIdxVec!: DuckDBUIntegerVector;
-  private valuesIdxVec!: DuckDBUIntegerVector;
-  private typeIdVec!: DuckDBUTinyIntVector;
-  private byteOffsetVec!: DuckDBUIntegerVector;
   /**
    * Values written with `setItem`, indexed from `cacheOffset`. Reading a
    * written row back from the vector does not work: the data blob vector
@@ -148,17 +142,6 @@ export class DuckDBVariantVector extends DuckDBVector<DuckDBVariantValue> {
     this.childrenList = structVec.entryVectorAt(1) as DuckDBListVector;
     this.valuesList = structVec.entryVectorAt(2) as DuckDBListVector;
     this.dataBlob = structVec.entryVectorAt(3) as DuckDBBlobVector;
-    this.bindListChildVectors();
-  }
-
-  private bindListChildVectors() {
-    this.keysEntry = this.keysList.childVector as DuckDBVarCharVector;
-    const childrenInner = this.childrenList.childVector as DuckDBStructVector;
-    const valuesInner = this.valuesList.childVector as DuckDBStructVector;
-    this.keysIdxVec = childrenInner.entryVectorAt(0) as DuckDBUIntegerVector;
-    this.valuesIdxVec = childrenInner.entryVectorAt(1) as DuckDBUIntegerVector;
-    this.typeIdVec = valuesInner.entryVectorAt(0) as DuckDBUTinyIntVector;
-    this.byteOffsetVec = valuesInner.entryVectorAt(1) as DuckDBUIntegerVector;
   }
 
   protected static fromRawVector(
@@ -202,9 +185,19 @@ export class DuckDBVariantVector extends DuckDBVector<DuckDBVariantValue> {
       // Defensive: a valid row's data BLOB is expected to be present.
       return null;
     }
+    // Flushing a list, through this vector or any other slice of the same
+    // column, replaces its child vector and moves its entries. So take both
+    // from the lists for each row, and don't keep the child vectors.
+    const childrenInner = this.childrenList.childVector as DuckDBStructVector;
+    const valuesInner = this.valuesList.childVector as DuckDBStructVector;
     const row: VariantRow = {
       blob,
       view: new DataView(blob.buffer, blob.byteOffset, blob.byteLength),
+      keysEntry: this.keysList.childVector as DuckDBVarCharVector,
+      keysIdxVec: childrenInner.entryVectorAt(0) as DuckDBUIntegerVector,
+      valuesIdxVec: childrenInner.entryVectorAt(1) as DuckDBUIntegerVector,
+      typeIdVec: valuesInner.entryVectorAt(0) as DuckDBUTinyIntVector,
+      byteOffsetVec: valuesInner.entryVectorAt(1) as DuckDBUIntegerVector,
       valuesOffset: this.valuesList.getEntryOffset(itemIndex),
       valuesLength: this.valuesList.getEntryLength(itemIndex),
       childrenOffset: this.childrenList.getEntryOffset(itemIndex),
@@ -269,7 +262,6 @@ export class DuckDBVariantVector extends DuckDBVector<DuckDBVariantValue> {
       }
     }
     this.structVec.flush();
-    this.bindListChildVectors();
   }
 
   /**
@@ -298,8 +290,8 @@ export class DuckDBVariantVector extends DuckDBVector<DuckDBVariantValue> {
   /**
    * Decode one variant node identified by its row-local `valueIndex`
    * (an index into the row's `values` list). Per-row state is bundled in
-   * `row`: the data blob plus the row-local list slice extents and the
-   * absolute backing-array offsets they begin at. All recursive calls
+   * `row`: the data blob, the lists' child vectors, and the row-local list
+   * slice extents with the absolute offsets they begin at. All recursive calls
    * share the same `row`; only `valueIndex` changes.
    *
    * Returns both the decoded value and the `DuckDBType` corresponding to
@@ -319,8 +311,8 @@ export class DuckDBVariantVector extends DuckDBVector<DuckDBVariantValue> {
       );
     }
     const nodeAbs = row.valuesOffset + valueIndex;
-    const tag = this.typeIdVec.getItem(nodeAbs) as number;
-    const byteOffset = this.byteOffsetVec.getItem(nodeAbs) as number;
+    const tag = row.typeIdVec.getItem(nodeAbs) as number;
+    const byteOffset = row.byteOffsetVec.getItem(nodeAbs) as number;
     const { blob, view } = row;
     switch (tag as VariantLogicalType) {
       case VariantLogicalType.VARIANT_NULL:
@@ -490,19 +482,19 @@ export class DuckDBVariantVector extends DuckDBVector<DuckDBVariantValue> {
         const fields: { [name: string]: DuckDBType } = {};
         for (let k = 0; k < childCount; k++) {
           const entryAbs = row.childrenOffset + childrenIdx + k;
-          const keyIdx = this.keysIdxVec.getItem(entryAbs) as number;
+          const keyIdx = row.keysIdxVec.getItem(entryAbs) as number;
           if (keyIdx >= row.keysLength) {
             throw new Error(
               `Malformed VARIANT: keys_index ${keyIdx} out of bounds (row keys length ${row.keysLength})`
             );
           }
-          const keyStr = this.keysEntry.getItem(
+          const keyStr = row.keysEntry.getItem(
             row.keysOffset + keyIdx
           ) as string;
-          const valIdx = this.valuesIdxVec.getItem(entryAbs) as number;
+          const valIdx = row.valuesIdxVec.getItem(entryAbs) as number;
           const child = this.decodeNode(valIdx, row);
-          entries[keyStr] = child.value;
-          fields[keyStr] = child.type;
+          setProperty(entries, keyStr, child.value);
+          setProperty(fields, keyStr, child.type);
         }
         return {
           value: new DuckDBStructValue(entries),
@@ -524,7 +516,7 @@ export class DuckDBVariantVector extends DuckDBVector<DuckDBVariantValue> {
         const children: { value: DuckDBValue; type: DuckDBType }[] = [];
         for (let k = 0; k < childCount; k++) {
           const entryAbs = row.childrenOffset + childrenIdx + k;
-          const valIdx = this.valuesIdxVec.getItem(entryAbs) as number;
+          const valIdx = row.valuesIdxVec.getItem(entryAbs) as number;
           children.push(this.decodeNode(valIdx, row));
         }
         const commonType = uniformVariantChildType(children);
@@ -612,6 +604,14 @@ function typeKey(type: DuckDBType): string {
 interface VariantRow {
   blob: Uint8Array;
   view: DataView;
+  /** Child vector of the `keys` list. */
+  keysEntry: DuckDBVarCharVector;
+  /** Entries of the `children` list's child STRUCT vector. */
+  keysIdxVec: DuckDBUIntegerVector;
+  valuesIdxVec: DuckDBUIntegerVector;
+  /** Entries of the `values` list's child STRUCT vector. */
+  typeIdVec: DuckDBUTinyIntVector;
+  byteOffsetVec: DuckDBUIntegerVector;
   valuesOffset: number;
   valuesLength: number;
   childrenOffset: number;

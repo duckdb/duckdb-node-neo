@@ -1,4 +1,5 @@
 import { DuckDBDataChunk } from './DuckDBDataChunk';
+import { setProperty } from './objectProperties';
 import { DuckDBValue } from './values';
 
 export function getColumnsObjectFromChunks(
@@ -7,7 +8,7 @@ export function getColumnsObjectFromChunks(
 ): Record<string, DuckDBValue[]> {
   const columnsObject: Record<string, DuckDBValue[]> = {};
   for (const columnName of columnNames) {
-    columnsObject[columnName] = [];
+    setProperty(columnsObject, columnName, []);
   }
   for (const chunk of chunks) {
     chunk.appendToColumnsObject(columnNames, columnsObject);

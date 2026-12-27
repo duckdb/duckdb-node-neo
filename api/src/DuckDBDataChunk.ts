@@ -3,6 +3,7 @@ import { DuckDBType } from './DuckDBType';
 import { DuckDBValueConverter } from './DuckDBValueConverter';
 import { ToDuckDBValueConverter } from './ToDuckDBValueConverter';
 import { DuckDBVector } from './DuckDBVector';
+import { getProperty, setProperty } from './objectProperties';
 import { DuckDBValue } from './values';
 import { createDuckDBVector } from './vectors/vectorRegistry';
 
@@ -246,10 +247,10 @@ export class DuckDBDataChunk {
     }
     for (let columnIndex = 0; columnIndex < columnCount; columnIndex++) {
       const columnName = columnNames[columnIndex];
-      let columnValues = columnsObject[columnName];
+      let columnValues = getProperty(columnsObject, columnName);
       if (!columnValues) {
         columnValues = [];
-        columnsObject[columnName] = columnValues;
+        setProperty(columnsObject, columnName, columnValues);
       }
       this.appendColumnValues(columnIndex, columnValues);
     }
@@ -389,7 +390,7 @@ export class DuckDBDataChunk {
     for (let rowIndex = 0; rowIndex < rowCount; rowIndex++) {
       let rowObject: Record<string, DuckDBValue> = {};
       this.visitRowValues(rowIndex, (value, _, columnIndex) => {
-        rowObject[columnNames[columnIndex]] = value;
+        setProperty(rowObject, columnNames[columnIndex], value);
       });
       rowObjects.push(rowObject);
     }

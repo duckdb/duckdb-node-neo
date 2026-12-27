@@ -1,5 +1,6 @@
 import { DuckDBDataChunk } from './DuckDBDataChunk';
 import { DuckDBValueConverter } from './DuckDBValueConverter';
+import { setProperty } from './objectProperties';
 
 export function convertRowObjectsFromChunks<T>(
   chunks: readonly DuckDBDataChunk[],
@@ -12,7 +13,11 @@ export function convertRowObjectsFromChunks<T>(
     for (let rowIndex = 0; rowIndex < rowCount; rowIndex++) {
       const rowObject: Record<string, T | null> = {};
       chunk.visitRowValues(rowIndex, (value, _rowIndex, columnIndex, type) => {
-        rowObject[columnNames[columnIndex]] = converter(value, type, converter);
+        setProperty(
+          rowObject,
+          columnNames[columnIndex],
+          converter(value, type, converter)
+        );
       });
       rowObjects.push(rowObject);
     }

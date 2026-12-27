@@ -32,6 +32,7 @@ import {
   VARCHAR,
   VARIANT,
 } from './DuckDBType';
+import { setProperty } from './objectProperties';
 import {
   DuckDBArrayValue,
   DuckDBBitValue,
@@ -111,7 +112,7 @@ export function typeForValue(value: DuckDBValue): DuckDBType {
         } else if (value instanceof DuckDBStructValue) {
           const entryTypes: Record<string, DuckDBType> = {};
           for (const key in value.entries) {
-            entryTypes[key] = typeForValue(value.entries[key]);
+            setProperty(entryTypes, key, typeForValue(value.entries[key]));
           }
           return STRUCT(entryTypes);
         } else if (value instanceof DuckDBTimestampMillisecondsValue) {
