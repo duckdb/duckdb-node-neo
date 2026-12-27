@@ -1112,11 +1112,6 @@ appender.flushSync();
 
 See "Specifying Values" above for how to supply values to the appender.
 
-If you write a `MAP` column with `vector.setItem()`, `getItem()` on the
-vector or an overlapping slice sees the new map immediately. Call
-`vector.flush()` before appending the chunk. After the flush, reads use
-the stored values, including any rounding of `FLOAT` entries.
-
 ### Append Data Chunk of JS Values
 
 `setRowsConverted` and `setColumnsConverted` fill a data chunk from
