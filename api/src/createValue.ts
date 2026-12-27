@@ -29,6 +29,18 @@ import {
   DuckDBVariantValue,
 } from './values';
 
+/**
+ * Casts a value to the given type. DuckDB casts the items of a list to its item
+ * type, so this creates a list holding the value, and returns that item.
+ */
+function castValue(type: DuckDBType, value: Value): Value {
+  const listValue = duckdb.create_list_value(
+    type.toLogicalType().logical_type,
+    [value]
+  );
+  return duckdb.get_list_child(listValue, 0);
+}
+
 export function createValue(type: DuckDBType, input: DuckDBValue): Value {
   if (input === null) {
     return duckdb.create_null_value();
@@ -263,13 +275,31 @@ export function createValue(type: DuckDBType, input: DuckDBValue): Value {
       if (input instanceof DuckDBUnionValue) {
         const tagIndex = type.memberIndexForTag(input.tag);
         const memberType = type.memberTypes[tagIndex];
+        if (!memberType) {
+          throw new Error(
+            `Tag ${JSON.stringify(input.tag)} is not a member of ${type}`
+          );
+        }
         if (memberType.typeId === DuckDBTypeId.ANY) {
           throw new Error('Cannot create union values with type of ANY.');
+        }
+        // DuckDB requires the value's type to be exactly the member's type.
+        // `createValue` can return another type, such as SQLNULL for NULL or
+        // BLOB for GEOMETRY.
+        let memberValue = createValue(memberType, input.value);
+        try {
+          memberValue = castValue(memberType, memberValue);
+        } catch {
+          // DuckDB doesn't give the reason; the error caught here only says
+          // that a list could not be created.
+          throw new Error(
+            `Failed to cast the value of UNION member ${JSON.stringify(input.tag)} to ${memberType}`
+          );
         }
         return duckdb.create_union_value(
           type.toLogicalType().logical_type,
           tagIndex,
-          createValue(memberType, input.value)
+          memberValue
         );
       }
       throw new Error(`input is not a DuckDBUnionValue`);
