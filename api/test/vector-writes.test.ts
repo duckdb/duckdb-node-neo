@@ -10,6 +10,7 @@ import {
   DuckDBType,
   DuckDBValue,
   ARRAY,
+  BIGINT,
   GEOMETRY,
   INTEGER,
   LIST,
@@ -22,6 +23,7 @@ import {
   listValue,
   structValue,
   unionValue,
+  variantValue,
 } from '../src';
 import { getBigNumFromBytes } from '../src/vectors/dataAccessors';
 import { withConnection } from './util/testHelpers';
@@ -484,6 +486,97 @@ test('a UNION vector and its slices see each other\'s NULLs', async () => {
         [true],
         [true],
       ]);
+    }
+  });
+});
+
+// Writes row 2 of a six-row query result and flushes, through the parent or one
+// of its slices, then reads every row through all of them and from DuckDB. The
+// rows are not read before the flush.
+async function assertFlushKeepsOtherRows(
+  connection: DuckDBConnection,
+  sql: string,
+  written: DuckDBValue
+) {
+  const expected = (await queryRows(connection, sql)).map(([v]) => v);
+  expect(expected.length).toBe(6);
+  expected[2] = written;
+
+  for (const writer of ['parent', 'slice', 'sibling', 'sliceOfSlice']) {
+    const chunk = (await connection.run(sql)).getChunk(0);
+    const parent = chunk.getColumnVector(0);
+    const type = parent.type;
+    const slice = parent.slice(1, 4); // rows 1..4
+    const views = {
+      parent: { vector: parent, firstRow: 0 },
+      slice: { vector: slice, firstRow: 1 },
+      sibling: { vector: parent.slice(2, 4), firstRow: 2 }, // rows 2..5
+      sliceOfSlice: { vector: slice.slice(1, 3), firstRow: 2 }, // rows 2..4
+    };
+    const { vector, firstRow } = views[writer as keyof typeof views];
+    vector.setItem(2 - firstRow, written);
+    vector.flush();
+    for (const [reader, view] of Object.entries(views)) {
+      expect(
+        view.vector.toArray(),
+        `${type} written through ${writer}, read through ${reader}`
+      ).toEqual(
+        expected.slice(view.firstRow, view.firstRow + view.vector.itemCount)
+      );
+    }
+
+    await storeChunk(connection, type, chunk);
+    expect(
+      (await queryRows(connection, 'select v from t')).map(([v]) => v),
+      `${type} written through ${writer}, stored`
+    ).toEqual(expected);
+  }
+}
+
+// Fewer and more nodes than each of the rows below, so that a flush moves the
+// offsets of the later rows down or up.
+const shortVariant = variantValue(9, INTEGER);
+const longVariant = variantValue(
+  structValue({
+    p: listValue([1n, 2n, 3n, 4n, 5n]),
+    q: 6,
+    r: 7,
+    s: 8,
+    t: 9,
+  }),
+  STRUCT({ p: LIST(BIGINT), q: INTEGER, r: INTEGER, s: INTEGER, t: INTEGER })
+);
+
+const variantArrayRows = `
+  select [i, i + 1, i + 2]::VARIANT as v from range(10, 70, 10) t(i)`;
+
+// Each row has its own keys, so that reading another row's keys shows.
+const variantObjectRows = `
+  select v from (values
+    (0, {'a': 1, 'b': 'one'}::VARIANT),
+    (1, {'c': 2, 'd': [20, 21]}::VARIANT),
+    (2, {'e': 3, 'f': 'three'}::VARIANT),
+    (3, {'g': 4, 'h': {'i': 40, 'j': 'four'}}::VARIANT),
+    (4, {'k': 5, 'l': [50, 51, 52]}::VARIANT),
+    (5, {'m': 6, 'n': 'a string longer than twelve bytes'}::VARIANT)
+  ) t(i, v) order by i`;
+
+test('flushing a VARIANT vector or its slice keeps the other rows', async () => {
+  await withConnection(async (connection) => {
+    for (const sql of [variantArrayRows, variantObjectRows]) {
+      await assertFlushKeepsOtherRows(connection, sql, shortVariant);
+      await assertFlushKeepsOtherRows(connection, sql, longVariant);
+    }
+  });
+});
+
+test('flushing a STRUCT with a VARIANT entry keeps the other rows', async () => {
+  await withConnection(async (connection) => {
+    for (const rows of [variantArrayRows, variantObjectRows]) {
+      const sql = `select {'v': v, 'n': 1} as v from (${rows})`;
+      for (const v of [shortVariant, longVariant]) {
+        await assertFlushKeepsOtherRows(connection, sql, structValue({ v, n: 2 }));
+      }
     }
   });
 });
