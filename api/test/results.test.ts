@@ -75,6 +75,53 @@ describe('results', () => {
       });
     });
   });
+  describe('duplicate column names', () => {
+    const cases: { names: string[]; expected: string[] }[] = [
+      // No collisions
+      { names: ['a', 'a', 'a'], expected: ['a', 'a:1', 'a:2'] },
+      { names: ['a', 'b', 'a', 'b'], expected: ['a', 'b', 'a:1', 'b:1'] },
+      { names: ['a:1', 'a', 'a:3'], expected: ['a:1', 'a', 'a:3'] },
+      // Collision before the repeated column
+      { names: ['a', 'a:1', 'a'], expected: ['a', 'a:1', 'a:2'] },
+      { names: ['a:1', 'a', 'a'], expected: ['a:1', 'a', 'a:2'] },
+      // Collision after the repeated column
+      { names: ['a', 'a', 'a:1'], expected: ['a', 'a:2', 'a:1'] },
+      // Several collisions
+      {
+        names: ['a', 'a:1', 'a', 'a', 'a:2'],
+        expected: ['a', 'a:1', 'a:3', 'a:4', 'a:2'],
+      },
+      {
+        names: ['a', 'a', 'a:2', 'a'],
+        expected: ['a', 'a:1', 'a:2', 'a:3'],
+      },
+      // Repeated names that look like renamed ones
+      {
+        names: ['a', 'a', 'a:1', 'a:1'],
+        expected: ['a', 'a:2', 'a:1', 'a:1:1'],
+      },
+      {
+        names: ['a', 'a', 'a:1', 'a:1', 'a:1:1'],
+        expected: ['a', 'a:2', 'a:1', 'a:1:2', 'a:1:1'],
+      },
+    ];
+    test.for(cases)('$names', async ({ names, expected }) => {
+      await withConnection(async (connection) => {
+        const reader = await connection.runAndReadAll(
+          `select ${names.map((name, i) => `${i} as "${name}"`).join(', ')}`,
+        );
+        assert.deepEqual(reader.columnNames(), names);
+        assert.deepEqual(reader.deduplicatedColumnNames(), expected);
+        assert.deepEqual(reader.getRowObjects(), [
+          Object.fromEntries(expected.map((name, i) => [name, i])),
+        ]);
+        assert.deepEqual(
+          reader.getColumnsObject(),
+          Object.fromEntries(expected.map((name, i) => [name, [i]])),
+        );
+      });
+    });
+  });
   test('columns of an empty result', async () => {
     await withConnection(async (connection) => {
       const reader = await connection.runAndReadAll(
