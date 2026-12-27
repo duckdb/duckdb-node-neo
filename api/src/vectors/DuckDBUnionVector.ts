@@ -66,10 +66,9 @@ export class DuckDBUnionVector extends DuckDBVector<DuckDBUnionValue> {
           this.structVector.setItemValue(itemIndex, i, null);
         }
       }
+      this.structVector.setItemValid(itemIndex, true);
     } else {
-      for (let i = 0; i <= this.unionType.memberCount; i++) {
-        this.structVector.setItemValue(itemIndex, i, null);
-      }
+      this.structVector.setItem(itemIndex, null);
     }
   }
   public override flush() {

@@ -96,6 +96,14 @@ export class DuckDBStructVector extends DuckDBVector<DuckDBStructValue> {
   public isItemValid(itemIndex: number): boolean {
     return this.validity.itemValid(itemIndex);
   }
+  /**
+   * Sets whether the top-level row at `itemIndex` is non-NULL, leaving its
+   * entries as they are. Useful with `setItemValue`, which sets one entry
+   * and does not change the row's validity.
+   */
+  public setItemValid(itemIndex: number, valid: boolean) {
+    this.validity.setItemValid(itemIndex, valid);
+  }
   public override setItem(itemIndex: number, value: DuckDBStructValue | null) {
     if (value != null) {
       const entryCount = this.structType.entryCount;

@@ -14,12 +14,14 @@ import {
   INTEGER,
   LIST,
   STRUCT,
+  UNION,
   VARCHAR,
   arrayValue,
   bitValue,
   blobValue,
   listValue,
   structValue,
+  unionValue,
 } from '../src';
 import { getBigNumFromBytes } from '../src/vectors/dataAccessors';
 import { withConnection } from './util/testHelpers';
@@ -319,6 +321,114 @@ async function assertSliceWrites(
     name
   ).toEqual([a, b, b, b].map(String));
 }
+
+// JS reads return null for a UNION whose tag is NULL, even if DuckDB counts the
+// row as non-NULL, so these tests also check NULLs in SQL.
+const unionType = UNION({ n: INTEGER, s: VARCHAR });
+const unionN = unionValue('n', 1);
+const unionS = unionValue('s', 'a string longer than twelve bytes');
+
+async function storeChunk(
+  connection: DuckDBConnection,
+  type: DuckDBType,
+  chunk: DuckDBDataChunk
+) {
+  await connection.run(`create or replace table t (v ${type})`);
+  const appender = await connection.createAppender('t');
+  appender.appendDataChunk(chunk);
+  appender.closeSync();
+}
+
+async function queryRows(connection: DuckDBConnection, sql: string) {
+  return (await connection.runAndReadAll(sql)).getRows();
+}
+
+test('a NULL UNION is stored as NULL', async () => {
+  await withConnection(async (connection) => {
+    // A NULL member does not make the UNION itself NULL.
+    const rows = [[unionN], [null], [unionValue('s', null)]];
+    const chunk = DuckDBDataChunk.create([unionType]);
+    chunk.setRows(rows);
+    await storeChunk(connection, unionType, chunk);
+    expect(await queryRows(connection, `select v from t`)).toEqual(rows);
+    expect(await queryRows(connection, `select v is null from t`)).toEqual([
+      [false],
+      [true],
+      [false],
+    ]);
+    expect(await queryRows(connection, `select count(v) from t`)).toEqual([
+      [2n],
+    ]);
+  });
+});
+
+test('a UNION written over a NULL row replaces it', async () => {
+  await withConnection(async (connection) => {
+    const cases: [DuckDBType, string, DuckDBValue][] = [
+      [unionType, `null::${unionType}`, unionS],
+      [
+        STRUCT({ u: unionType }),
+        `{'u': null::${unionType}}`,
+        structValue({ u: unionS }),
+      ],
+    ];
+    for (const [type, sql, value] of cases) {
+      const result = await connection.run(`select ${sql} as v from range(2)`);
+      const chunk = result.getChunk(0);
+      const vector = chunk.getColumnVector(0);
+      const untouched = vector.getItem(1);
+      vector.setItem(0, value);
+      for (const when of ['before flush', 'after flush']) {
+        expect(vector.toArray(), `${type} ${when}`).toEqual([value, untouched]);
+        vector.flush();
+      }
+      await storeChunk(connection, type, chunk);
+      expect(await queryRows(connection, `select v from t`)).toEqual([
+        [value],
+        [untouched],
+      ]);
+    }
+  });
+});
+
+test('a UNION vector and its slices see each other\'s NULLs', async () => {
+  await withConnection(async (connection) => {
+    // For each type, a value holding a NULL UNION, one holding none, and the
+    // SQL for whether the UNION in `v` is NULL.
+    const cases: [DuckDBType, DuckDBValue, DuckDBValue, string][] = [
+      [unionType, null, unionN, 'v is null'],
+      [
+        STRUCT({ u: unionType }),
+        structValue({ u: null }),
+        structValue({ u: unionN }),
+        'v.u is null',
+      ],
+      [
+        LIST(unionType),
+        listValue([unionN, null]),
+        listValue([unionN, unionS]),
+        'v[2] is null',
+      ],
+    ];
+    for (const [type, withNull, withoutNull, isNull] of cases) {
+      const nulls = () => queryRows(connection, `select ${isNull} from t`);
+      await assertSliceWrites(connection, type, withNull, withoutNull);
+      expect(await nulls(), String(type)).toEqual([
+        [true],
+        [false],
+        [false],
+        [false],
+      ]);
+      await assertSliceWrites(connection, type, withoutNull, withNull);
+      expect(await nulls(), String(type)).toEqual([
+        [false],
+        [true],
+        [true],
+        [true],
+      ]);
+    }
+  });
+});
 
 test('a string vector and its slices see each other\'s writes', async () => {
   await withConnection(async (connection) => {
