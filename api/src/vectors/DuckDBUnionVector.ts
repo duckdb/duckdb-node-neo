@@ -58,6 +58,12 @@ export class DuckDBUnionVector extends DuckDBVector<DuckDBUnionValue> {
   public override setItem(itemIndex: number, value: DuckDBUnionValue | null) {
     if (value != null) {
       const memberIndex = this.unionType.memberIndexForTag(value.tag);
+      // Checked before anything is written, so the row keeps its old value.
+      if (memberIndex === undefined) {
+        throw new Error(
+          `Tag ${JSON.stringify(value.tag)} is not a member of ${this.unionType}`
+        );
+      }
       this.structVector.setItemValue(itemIndex, 0, memberIndex);
       const entryIndex = memberIndex + 1;
       this.structVector.setItemValue(itemIndex, entryIndex, value.value);
@@ -66,10 +72,9 @@ export class DuckDBUnionVector extends DuckDBVector<DuckDBUnionValue> {
           this.structVector.setItemValue(itemIndex, i, null);
         }
       }
+      this.structVector.setItemValid(itemIndex, true);
     } else {
-      for (let i = 0; i <= this.unionType.memberCount; i++) {
-        this.structVector.setItemValue(itemIndex, i, null);
-      }
+      this.structVector.setItem(itemIndex, null);
     }
   }
   public override flush() {
