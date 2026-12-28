@@ -6,6 +6,7 @@ import {
   DuckDBGeometryValue,
 } from '../values';
 import { DuckDBVector } from './DuckDBVector';
+import { checkItemIndex } from './checkItemIndex';
 import { DuckDBValidity } from './DuckDBValidity';
 import {
   getBuffer,
@@ -76,6 +77,7 @@ export class DuckDBGeometryVector extends DuckDBVector<DuckDBGeometryValue> {
     return bytes ? new DuckDBGeometryValue(bytes) : null;
   }
   public override setItem(itemIndex: number, value: DuckDBGeometryValue | null) {
+    checkItemIndex(itemIndex, this.itemCount);
     this.itemCache[this.itemOffset + itemIndex] = value;
     this.validity.setItemValid(itemIndex, value != null);
     this.itemCacheDirty[this.itemOffset + itemIndex] = true;

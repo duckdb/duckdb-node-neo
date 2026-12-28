@@ -7,6 +7,7 @@ import {
   DuckDBValue,
 } from '../values';
 import { DuckDBVector } from './DuckDBVector';
+import { checkItemIndex } from './checkItemIndex';
 import { DuckDBValidity } from './DuckDBValidity';
 import { flushesWholeVector } from './flushesWholeVector';
 import { createDuckDBVector } from './vectorRegistry';
@@ -85,6 +86,7 @@ export class DuckDBTupleVector extends DuckDBVector<DuckDBTupleValue> {
     return this.entryVectors[entryIndex].getItem(itemIndex);
   }
   public override setItem(itemIndex: number, value: DuckDBTupleValue | null) {
+    checkItemIndex(itemIndex, this.itemCount);
     if (value != null) {
       if (!(value instanceof DuckDBTupleValue)) {
         throw new Error(`Expected DuckDBTupleValue for ${this.tupleType}`);
@@ -106,6 +108,12 @@ export class DuckDBTupleVector extends DuckDBVector<DuckDBTupleValue> {
       this.validity.setItemValid(itemIndex, false);
     }
   }
+  /**
+   * Sets one entry of the row at `itemIndex`, leaving the row's other entries
+   * and its validity as they are.
+   *
+   * Throws a `RangeError` if there is no row at `itemIndex`.
+   */
   public setItemValue(
     itemIndex: number,
     entryIndex: number,

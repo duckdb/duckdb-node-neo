@@ -8,6 +8,7 @@ import {
   DuckDBValue,
 } from '../values';
 import { DuckDBVector } from './DuckDBVector';
+import { checkItemIndex } from './checkItemIndex';
 import { DuckDBValidity } from './DuckDBValidity';
 import { flushesWholeVector } from './flushesWholeVector';
 import { createDuckDBVector } from './vectorRegistry';
@@ -112,11 +113,15 @@ export class DuckDBStructVector extends DuckDBVector<DuckDBStructValue> {
    *
    * To write NULL, use `setItem(itemIndex, null)`, which also sets the
    * entries to NULL. DuckDB can still read the entries of a NULL row.
+   *
+   * Throws a `RangeError` if there is no row at `itemIndex`.
    */
   public setItemValid(itemIndex: number, valid: boolean) {
+    checkItemIndex(itemIndex, this.itemCount);
     this.validity.setItemValid(itemIndex, valid);
   }
   public override setItem(itemIndex: number, value: DuckDBStructValue | null) {
+    checkItemIndex(itemIndex, this.itemCount);
     if (value != null) {
       const entryCount = this.structType.entryCount;
       for (let i = 0; i < entryCount; i++) {
@@ -134,6 +139,12 @@ export class DuckDBStructVector extends DuckDBVector<DuckDBStructValue> {
       this.validity.setItemValid(itemIndex, false);
     }
   }
+  /**
+   * Sets one entry of the row at `itemIndex`, leaving the row's other entries
+   * and its validity as they are.
+   *
+   * Throws a `RangeError` if there is no row at `itemIndex`.
+   */
   public setItemValue(
     itemIndex: number,
     entryIndex: number,

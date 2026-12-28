@@ -6,6 +6,7 @@ import {
   DuckDBTimestampNanosecondsValue,
 } from '../values';
 import { DuckDBVector } from './DuckDBVector';
+import { checkItemIndex } from './checkItemIndex';
 import { DuckDBValidity } from './DuckDBValidity';
 import {
   vectorData,
@@ -58,6 +59,7 @@ export class DuckDBTimestampNanosecondsVector extends DuckDBVector<DuckDBTimesta
     itemIndex: number,
     value: DuckDBTimestampNanosecondsValue | null
   ) {
+    checkItemIndex(itemIndex, this.itemCount);
     if (value != null) {
       // Checked inline for bulk-write throughput; see dataAccessors.ts.
       if (BigInt.asIntN(64, value.nanos) !== value.nanos) {

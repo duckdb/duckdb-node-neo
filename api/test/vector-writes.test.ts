@@ -10,6 +10,8 @@ import {
   DuckDBConnection,
   DuckDBGeometryValue,
   DuckDBListVector,
+  DuckDBStructVector,
+  DuckDBTupleVector,
   DuckDBType,
   DuckDBValue,
   DuckDBVector,
@@ -261,7 +263,7 @@ test('invalid bit indices leave the validity mask unchanged', () => {
   const vector = chunk.getColumnVector(0);
   for (const index of [-1, 64]) {
     expect(() => vector.getItem(index)).toThrow(TypeError);
-    expect(() => vector.setItem(index, null)).toThrow(TypeError);
+    expect(() => vector.setItem(index, null)).toThrow(RangeError);
   }
   expect(() => vector.getItem(1.5)).toThrow(RangeError);
   expect(() => vector.setItem(1.5, null)).toThrow(RangeError);
@@ -957,6 +959,8 @@ const everyType: [string, string][] = [
   ['GEOMETRY', "('POINT(' || i || ' 2)')::GEOMETRY"],
   ['MAP', "map([i], ['x'])"],
   ['VARIANT', 'i::VARIANT'],
+  // Has no entry vectors, so only the STRUCT vector itself can check an index.
+  ['STRUCT()', 'struct_pack()'],
   ['SQLNULL', 'null'],
 ];
 
@@ -1011,6 +1015,102 @@ test('a slice of any type rejects a negative or fractional range', async () => {
           );
         }
       }
+    }
+  });
+});
+
+test('setItem of any type rejects a row outside the vector or slice', async () => {
+  await withConnection(async (connection) => {
+    await createEnumTypes(connection);
+    for (const [name, expression] of everyType) {
+      const source = `select case when i not in (2, 4) then ${expression} end as v
+        from range(1, 6) t(i)`;
+      const chunk = (await connection.run(source)).getChunk(0);
+      const vector = chunk.getColumnVector(0);
+      const items = vector.toArray();
+      // Rows 1 and 3 are NULL, so a stray write of a value or a NULL shows.
+      expect(items.map((item) => item === null), name).toEqual(
+        name === 'SQLNULL'
+          ? [true, true, true, true, true]
+          : [false, true, false, true, false]
+      );
+      const targets = [
+        // Row 5 has a bit in the validity mask, but row 64 does not.
+        ['whole vector', vector, [-1, 5, 64]],
+        // Row 3 is NULL and row 4 is not.
+        ['first rows', vector.slice(0, 3), [-1, 3, 4, 5, 64]],
+        // Row -1 is row 1, and row 2 is row 4.
+        ['middle rows', vector.slice(2, 2), [-2, -1, 2, 3, 64]],
+        ['slice of a slice', vector.slice(1, 3).slice(1, 1), [-2, -1, 1, 2]],
+        ['no rows', vector.slice(2, 0), [-1, 0, 1]],
+      ] as const;
+      for (const [part, target, outside] of targets) {
+        for (const index of [...outside, 0.5, 1.5, NaN, Infinity, -Infinity]) {
+          for (const value of [items[0], null]) {
+            expect(
+              () => target.setItem(index, value),
+              `${name}, ${part}, row ${index}`
+            ).toThrowError(
+              new RangeError(
+                `item index must be a non-negative integer less than ${target.itemCount}: ${index}`
+              )
+            );
+          }
+        }
+        expect(vector.toArray(), `${name}, ${part}`).toEqual(items);
+      }
+      for (const [, target] of targets) {
+        target.flush();
+      }
+      expect(vector.toArray(), `${name}, flushed`).toEqual(items);
+
+      await connection.run(
+        `create or replace table t as from (${source}) limit 0`
+      );
+      const appender = await connection.createAppender('t');
+      appender.appendDataChunk(chunk);
+      appender.closeSync();
+      expect(
+        await queryRows(connection, 'select v, v is null from t order by rowid'),
+        `${name}, stored`
+      ).toEqual(items.map((item) => [item, item === null]));
+    }
+  });
+});
+
+test('writing part of a STRUCT or tuple row rejects a row outside the slice', async () => {
+  await withConnection(async (connection) => {
+    for (const expression of [
+      "{'a': i::INTEGER, 's': 's' || i, 'l': [i]}",
+      "row(i::INTEGER, 's' || i, [i])",
+    ]) {
+      const result = await connection.run(
+        `select case when i != 3 then ${expression} end as v from range(5) t(i)`
+      );
+      const vector = result.getChunk(0).getColumnVector(0) as
+        | DuckDBStructVector
+        | DuckDBTupleVector;
+      const items = vector.toArray();
+      const slice = vector.slice(1, 2);
+      for (const index of [-1, 2, 3, 0.5]) {
+        const error = new RangeError(
+          `item index must be a non-negative integer less than 2: ${index}`
+        );
+        for (const [entryIndex, value] of [
+          [0, 9],
+          [1, 'other'],
+          [2, listValue([9n])],
+        ] as const) {
+          expect(() => slice.setItemValue(index, entryIndex, value)).toThrowError(
+            error
+          );
+        }
+        if (slice instanceof DuckDBStructVector) {
+          expect(() => slice.setItemValid(index, true)).toThrowError(error);
+          expect(() => slice.setItemValid(index, false)).toThrowError(error);
+        }
+      }
+      expect(vector.toArray()).toEqual(items);
     }
   });
 });

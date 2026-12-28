@@ -7,6 +7,7 @@ import {
   DuckDBValue,
 } from '../values';
 import { DuckDBVector } from './DuckDBVector';
+import { checkItemIndex } from './checkItemIndex';
 import { DuckDBValidity } from './DuckDBValidity';
 import { flushesWholeVector } from './flushesWholeVector';
 import { createDuckDBVector } from './vectorRegistry';
@@ -83,6 +84,7 @@ export class DuckDBArrayVector extends DuckDBVector<DuckDBArrayValue> {
     return new DuckDBArrayValue(items);
   }
   public override setItem(itemIndex: number, value: DuckDBArrayValue | null) {
+    checkItemIndex(itemIndex, this.itemCount);
     if (value != null) {
       const startIndex = itemIndex * this.arrayType.length;
       for (let i = 0; i < this.arrayType.length; i++) {

@@ -3,6 +3,7 @@ import {
   DuckDBBooleanType,
 } from '../DuckDBType';
 import { DuckDBVector } from './DuckDBVector';
+import { checkItemIndex } from './checkItemIndex';
 import { DuckDBValidity } from './DuckDBValidity';
 import {
   getBoolean,
@@ -56,6 +57,7 @@ export class DuckDBBooleanVector extends DuckDBVector<boolean> {
       : null;
   }
   public override setItem(itemIndex: number, value: boolean | null) {
+    checkItemIndex(itemIndex, this.itemCount);
     if (value != null) {
       setBoolean(this.dataView, itemIndex * duckdb.sizeof_bool, value);
       this.validity.setItemValid(itemIndex, true);

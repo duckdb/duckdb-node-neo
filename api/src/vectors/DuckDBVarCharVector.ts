@@ -3,6 +3,7 @@ import {
   DuckDBVarCharType,
 } from '../DuckDBType';
 import { DuckDBVector } from './DuckDBVector';
+import { checkItemIndex } from './checkItemIndex';
 import { DuckDBValidity } from './DuckDBValidity';
 import {
   getString,
@@ -73,6 +74,7 @@ export class DuckDBVarCharVector extends DuckDBVector<string> {
     return item;
   }
   public setItem(itemIndex: number, value: string | null) {
+    checkItemIndex(itemIndex, this.itemCount);
     this.itemCache[this.itemOffset + itemIndex] = value;
     this.validity.setItemValid(itemIndex, value != null);
     this.itemCacheDirty[this.itemOffset + itemIndex] = true;

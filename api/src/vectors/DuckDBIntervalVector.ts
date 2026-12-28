@@ -6,6 +6,7 @@ import {
   DuckDBIntervalValue,
 } from '../values';
 import { DuckDBVector } from './DuckDBVector';
+import { checkItemIndex } from './checkItemIndex';
 import { DuckDBValidity } from './DuckDBValidity';
 import {
   getInt32,
@@ -69,6 +70,7 @@ export class DuckDBIntervalVector extends DuckDBVector<DuckDBIntervalValue> {
     itemIndex: number,
     value: DuckDBIntervalValue | null
   ) {
+    checkItemIndex(itemIndex, this.itemCount);
     if (value != null) {
       const itemStart = itemIndex * 16;
       setInt32(this.dataView, itemStart, value.months);

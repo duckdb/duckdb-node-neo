@@ -65,6 +65,7 @@ import {
   DuckDBVariantValue,
 } from '../values';
 import { DuckDBVector } from './DuckDBVector';
+import { checkItemIndex } from './checkItemIndex';
 import {
   getBigNumFromBytes,
   getInt128,
@@ -226,6 +227,7 @@ export class DuckDBVariantVector extends DuckDBVector<DuckDBVariantValue> {
     itemIndex: number,
     value: DuckDBVariantValue | null
   ): void {
+    checkItemIndex(itemIndex, this.itemCount);
     let encoded: DuckDBStructValue | null = null;
     if (value !== null) {
       try {
