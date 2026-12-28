@@ -959,6 +959,8 @@ const everyType: [string, string][] = [
   ['GEOMETRY', "('POINT(' || i || ' 2)')::GEOMETRY"],
   ['MAP', "map([i], ['x'])"],
   ['VARIANT', 'i::VARIANT'],
+  // Has no entry vectors, so only the STRUCT vector itself can check an index.
+  ['STRUCT()', 'struct_pack()'],
   ['SQLNULL', 'null'],
 ];
 

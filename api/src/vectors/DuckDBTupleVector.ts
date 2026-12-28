@@ -108,6 +108,12 @@ export class DuckDBTupleVector extends DuckDBVector<DuckDBTupleValue> {
       this.validity.setItemValid(itemIndex, false);
     }
   }
+  /**
+   * Sets one entry of the row at `itemIndex`, leaving the row's other entries
+   * and its validity as they are.
+   *
+   * Throws a `RangeError` if there is no row at `itemIndex`.
+   */
   public setItemValue(
     itemIndex: number,
     entryIndex: number,
