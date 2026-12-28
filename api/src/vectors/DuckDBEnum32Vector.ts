@@ -72,7 +72,7 @@ export class DuckDBEnum32Vector extends DuckDBVector<string> {
     return new DuckDBEnum32Vector(
       this.enumType,
       this.items.subarray(offset, offset + length),
-      this.validity.slice(offset),
+      this.validity.slice(offset, length),
       this.vector,
       this.itemOffset + offset
     );

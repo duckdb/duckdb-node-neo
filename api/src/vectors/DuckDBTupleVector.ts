@@ -8,6 +8,7 @@ import {
 } from '../values';
 import { DuckDBVector } from './DuckDBVector';
 import { DuckDBValidity } from './DuckDBValidity';
+import { flushesWholeVector } from './flushesWholeVector';
 import { createDuckDBVector } from './vectorRegistry';
 
 /**
@@ -15,12 +16,14 @@ import { createDuckDBVector } from './vectorRegistry';
  * `DuckDBStructType.isTuple`). Items are `DuckDBTupleValue`s.
  */
 export class DuckDBTupleVector extends DuckDBVector<DuckDBTupleValue> {
+  private readonly parent: DuckDBTupleVector | null;
   private readonly tupleType: DuckDBStructType;
   private readonly _itemCount: number;
   private readonly entryVectors: readonly DuckDBVector[];
   private readonly validity: DuckDBValidity;
   private readonly vector: duckdb.Vector;
   private constructor(
+    parent: DuckDBTupleVector | null,
     tupleType: DuckDBStructType,
     itemCount: number,
     entryVectors: readonly DuckDBVector[],
@@ -28,6 +31,7 @@ export class DuckDBTupleVector extends DuckDBVector<DuckDBTupleValue> {
     vector: duckdb.Vector
   ) {
     super();
+    this.parent = parent;
     this.tupleType = tupleType;
     this._itemCount = itemCount;
     this.entryVectors = entryVectors;
@@ -49,6 +53,7 @@ export class DuckDBTupleVector extends DuckDBVector<DuckDBTupleValue> {
     }
     const validity = DuckDBValidity.fromVector(vector, itemCount);
     return new DuckDBTupleVector(
+      null,
       tupleType,
       itemCount,
       entryVectors,
@@ -108,7 +113,16 @@ export class DuckDBTupleVector extends DuckDBVector<DuckDBTupleValue> {
   ) {
     return this.entryVectors[entryIndex].setItem(itemIndex, value);
   }
+  /**
+   * Writes the values set with `setItem` to the native vector. Flushing a
+   * slice writes only its own rows, unless an entry is or contains a LIST,
+   * MAP or VARIANT; then it flushes the whole vector.
+   */
   public override flush() {
+    if (this.parent && flushesWholeVector(this.tupleType)) {
+      this.parent.flush();
+      return;
+    }
     for (const entryVector of this.entryVectors) {
       entryVector.flush();
     }
@@ -116,10 +130,11 @@ export class DuckDBTupleVector extends DuckDBVector<DuckDBTupleValue> {
   }
   public override slice(offset: number, length: number): DuckDBTupleVector {
     return new DuckDBTupleVector(
+      this,
       this.tupleType,
       length,
       this.entryVectors.map((entryVector) => entryVector.slice(offset, length)),
-      this.validity.slice(offset),
+      this.validity.slice(offset, length),
       this.vector
     );
   }

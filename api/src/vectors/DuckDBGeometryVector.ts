@@ -103,7 +103,7 @@ export class DuckDBGeometryVector extends DuckDBVector<DuckDBGeometryValue> {
         this.dataView.byteOffset + offset * 16,
         length * 16
       ),
-      this.validity.slice(offset),
+      this.validity.slice(offset, length),
       this.vector,
       this.itemOffset + offset,
       length,

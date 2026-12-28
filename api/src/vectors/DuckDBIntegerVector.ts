@@ -72,7 +72,7 @@ export class DuckDBIntegerVector extends DuckDBVector<number> {
   public override slice(offset: number, length: number): DuckDBIntegerVector {
     return new DuckDBIntegerVector(
       this.items.subarray(offset, offset + length),
-      this.validity.slice(offset),
+      this.validity.slice(offset, length),
       this.vector,
       this.itemOffset + offset
     );

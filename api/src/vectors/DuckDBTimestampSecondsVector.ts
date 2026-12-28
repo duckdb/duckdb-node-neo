@@ -85,7 +85,7 @@ export class DuckDBTimestampSecondsVector extends DuckDBVector<DuckDBTimestampSe
   ): DuckDBTimestampSecondsVector {
     return new DuckDBTimestampSecondsVector(
       this.items.subarray(offset, offset + length),
-      this.validity.slice(offset),
+      this.validity.slice(offset, length),
       this.vector,
       this.itemOffset + offset
     );
