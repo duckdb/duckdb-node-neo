@@ -64,18 +64,24 @@ export class DuckDBMapVector extends DuckDBVector<DuckDBMapValue> {
         pending.map(({ entries }) => ({ key: entries.key, value: entries.value }))
       );
     }
-    const itemVector = this.listVector.getItemVector(itemIndex);
-    if (!itemVector) {
+    if (!this.listVector.isItemValid(itemIndex)) {
       return null;
     }
-    if (!(itemVector instanceof DuckDBStructVector)) {
-      throw new Error('item in map list vector is not a struct');
+    const { childVector } = this.listVector;
+    if (!(childVector instanceof DuckDBStructVector)) {
+      throw new Error('child of map list vector is not a struct');
     }
+    // Read the entries directly: slicing the child for each row is slower.
+    // The entry of a row that was never set can point past the child's end.
+    const start = this.listVector.getEntryOffset(itemIndex);
+    const end = Math.min(
+      start + this.listVector.getEntryLength(itemIndex),
+      childVector.itemCount
+    );
     const entries: DuckDBMapEntry[] = [];
-    const itemEntryCount = itemVector.itemCount;
-    for (let i = 0; i < itemEntryCount; i++) {
-      const key = itemVector.getItemValue(i, 0);
-      const value = itemVector.getItemValue(i, 1);
+    for (let i = start; i < end; i++) {
+      const key = childVector.getItemValue(i, 0);
+      const value = childVector.getItemValue(i, 1);
       entries.push({ key, value });
     }
     return new DuckDBMapValue(entries);

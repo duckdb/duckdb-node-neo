@@ -4,6 +4,7 @@ import {
 } from '../DuckDBType';
 import {
   DuckDBListValue,
+  DuckDBValue,
 } from '../values';
 import { DuckDBVector } from './DuckDBVector';
 import { DuckDBValidity } from './DuckDBValidity';
@@ -138,6 +139,18 @@ export class DuckDBListVector extends DuckDBVector<DuckDBListValue> {
     }
     return this.childData;
   }
+  /**
+   * Returns whether the row at `itemIndex` is non-NULL. If it is, and the
+   * LIST has no unflushed writes, its elements are the `getEntryLength` items
+   * of `childVector` that start at `getEntryOffset`.
+   *
+   * `setItem` changes this at once, but the offset, length and `childVector`
+   * only on a flush. Until then, those of a row that was NULL or never set
+   * can be garbage, and point past the end of `childVector`.
+   */
+  public isItemValid(itemIndex: number): boolean {
+    return this.validity.itemValid(itemIndex);
+  }
   public override getItem(itemIndex: number): DuckDBListValue | null {
     if (this.parentList) {
       return this.parentList.getItem(this.itemOffset + itemIndex);
@@ -146,11 +159,22 @@ export class DuckDBListVector extends DuckDBVector<DuckDBListValue> {
     if (cachedItem !== undefined) {
       return cachedItem;
     }
-    const vector = this.getItemVector(itemIndex);
-    if (!vector) {
+    if (!this.validity.itemValid(itemIndex)) {
       return null;
     }
-    const item = new DuckDBListValue(vector.toArray());
+    // Read the elements directly: slicing the child for each row is slower.
+    // The entry of a row that was never set can point past the child's end.
+    const { childData } = this;
+    const start = this.getEntryOffset(itemIndex);
+    const end = Math.min(
+      start + this.getEntryLength(itemIndex),
+      childData.itemCount
+    );
+    const items: DuckDBValue[] = [];
+    for (let i = start; i < end; i++) {
+      items.push(childData.getItem(i));
+    }
+    const item = new DuckDBListValue(items);
     this.itemCache[itemIndex] = item;
     return item;
   }

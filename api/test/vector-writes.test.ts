@@ -9,6 +9,7 @@ import {
   DuckDBDataChunk,
   DuckDBConnection,
   DuckDBGeometryValue,
+  DuckDBListVector,
   DuckDBType,
   DuckDBValue,
   DuckDBVector,
@@ -1052,4 +1053,88 @@ test('a LIST flushes when a row that was never set has garbage entries', () => {
       listValue([]),
     ]);
   }
+});
+
+test('a MAP reads a row that was never set and has garbage entries', () => {
+  const chunk = DuckDBDataChunk.create([MAP(VARCHAR, INTEGER)], 2);
+  const garbage = new BigUint64Array(4).fill(0x7f7f7f7f7f7fn);
+  duckdb.copy_data_to_vector(
+    duckdb.data_chunk_get_vector(chunk.chunk, 0),
+    0,
+    garbage.buffer,
+    0,
+    garbage.byteLength
+  );
+  const vector = chunk.getColumnVector(0);
+  const item = mapValue([{ key: 'a', value: 1 }]);
+  vector.setItem(0, item);
+  expect(vector.toArray()).toEqual([item, mapValue([])]);
+  vector.flush();
+  expect(vector.toArray()).toEqual([item, mapValue([])]);
+});
+
+test('NULL LIST and MAP rows are read in the right rows of a slice', async () => {
+  await withConnection(async (connection) => {
+    for (const [type, expression] of [
+      ['LIST', "[i, i + 1]"],
+      ['MAP', "map([i], ['x'])"],
+    ]) {
+      // NULLs at uneven positions, so reading the wrong row is noticed.
+      const isNull = [false, true, false, false, true, true, false, true];
+      const result = await connection.run(
+        `select case when i not in (1, 4, 5, 7) then ${expression} end as v
+         from range(8) t(i)`
+      );
+      const vector = result.getChunk(0).getColumnVector(0);
+      // Read the slices first: LIST rows are cached once they are read.
+      const slices = [
+        [vector.slice(1, 6), 1],
+        [vector.slice(3, 5), 3],
+        [vector.slice(1, 7).slice(2, 4), 3],
+      ] as const;
+      const read = slices.map(([slice]) => slice.toArray());
+      const items = vector.toArray();
+      expect(items.map((item) => item === null), type).toEqual(isNull);
+      slices.forEach(([slice, start], i) => {
+        expect(read[i], `${type} from row ${start}`).toEqual(
+          items.slice(start, start + slice.itemCount)
+        );
+      });
+    }
+  });
+});
+
+test('a LIST\'s rows can be read directly from its child vector', async () => {
+  await withConnection(async (connection) => {
+    const result = await connection.run(
+      `select case when i not in (1, 4, 5) then range(i) end as v
+       from range(8) t(i)`
+    );
+    const vector = result.getChunk(0).getColumnVector(0) as DuckDBListVector;
+    const readDirectly = (list: DuckDBListVector) =>
+      Array.from({ length: list.itemCount }, (_, row) => {
+        if (!list.isItemValid(row)) {
+          return null;
+        }
+        const start = list.getEntryOffset(row);
+        return listValue(
+          Array.from({ length: list.getEntryLength(row) }, (_, i) =>
+            list.childVector.getItem(start + i)
+          )
+        );
+      });
+    const slice = vector.slice(2, 5);
+    const inner = slice.slice(1, 3);
+    for (const list of [vector, slice, inner]) {
+      expect(readDirectly(list)).toEqual(list.toArray());
+    }
+    // A flush moves the elements, and makes them match the writes again.
+    slice.setItem(2, listValue([8n, 9n])); // row 4, which was NULL
+    vector.setItem(3, null);
+    vector.flush();
+    for (const list of [vector, slice, inner]) {
+      expect(readDirectly(list)).toEqual(list.toArray());
+    }
+    expect(inner.toArray()).toEqual([null, listValue([8n, 9n]), null]);
+  });
 });
