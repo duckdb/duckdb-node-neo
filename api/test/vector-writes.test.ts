@@ -119,8 +119,24 @@ test('too few bytes for a BIGNUM is a clear error', () => {
   );
 });
 
-// Writing through a slice. One SQL expression per fixed-width vector class,
-// giving a distinct value for each `i` in 1..5.
+/**
+ * Creates the enum types that `fixedWidthTypes` uses, one for each index size.
+ * DuckDB parses an enum's values much faster here than in a cast or a column
+ * type, which matters for the 70,000 values that a 32-bit index needs.
+ */
+async function createEnumTypes(connection: DuckDBConnection) {
+  for (const [name, count] of [
+    ['ENUM8', 5],
+    ['ENUM16', 300],
+    ['ENUM32', 70000],
+  ] as const) {
+    const values = Array.from({ length: count }, (_, i) => `'e${i + 1}'`);
+    await connection.run(`create type ${name} as enum (${values.join(', ')})`);
+  }
+}
+
+// Writing through a slice. One SQL type and expression per fixed-width vector
+// class, giving a distinct value for each `i` in 1..5. Needs `createEnumTypes`.
 const fixedWidthTypes: [string, string][] = [
   ['BOOLEAN', 'i % 2 = 0'],
   ['TINYINT', 'i::TINYINT'],
@@ -151,13 +167,14 @@ const fixedWidthTypes: [string, string][] = [
   ['TIMESTAMPTZ_NS', "('2024-01-0' || i || ' 00:00:00+00')::TIMESTAMPTZ_NS"],
   ['INTERVAL', 'to_days(i::INTEGER)'],
   ['UUID', "('00000000-0000-0000-0000-00000000000' || i)::UUID"],
-  ['ENUM', "('e' || i)::ENUM('e1', 'e2', 'e3', 'e4', 'e5')"],
-  ['ENUM16', "('e' || i)::ENUM(" + Array.from({ length: 300 }, (_, i) => `'e${i}'`).join(', ') + ')'],
-  ['ENUM32', "('e' || i)::ENUM(" + Array.from({ length: 70000 }, (_, i) => `'e${i}'`).join(', ') + ')'],
+  ['ENUM8', "('e' || i)::ENUM8"],
+  ['ENUM16', "('e' || i)::ENUM16"],
+  ['ENUM32', "('e' || i)::ENUM32"],
 ];
 
 test('a write through a slice lands in the slice\'s rows', async () => {
   await withConnection(async (connection) => {
+    await createEnumTypes(connection);
     for (const [name, expression] of fixedWidthTypes) {
       const source = await connection.runAndReadAll(
         `select ${expression} as v from range(1, 6) t(i)`
@@ -176,15 +193,11 @@ test('a write through a slice lands in the slice\'s rows', async () => {
       // A later flush of the parent must not undo the slice's write.
       parent.flush();
 
-      await connection.run(`create or replace table t (v ${type})`);
-      const appender = await connection.createAppender('t');
-      appender.appendDataChunk(chunk);
-      appender.closeSync();
-      const stored = await connection.runAndReadAll(`select v from t`);
-      expect(
-        stored.getRows().map(([v]) => String(v)),
-        name
-      ).toEqual([a, b, e, a].map(String));
+      await storeChunk(connection, name, chunk);
+      const stored = await queryRows(connection, `select v from t`);
+      expect(stored.map(([v]) => String(v)), name).toEqual(
+        [a, b, e, a].map(String)
+      );
     }
   });
 });
@@ -340,7 +353,7 @@ const unionS = unionValue('s', 'a string longer than twelve bytes');
 
 async function storeChunk(
   connection: DuckDBConnection,
-  type: DuckDBType,
+  type: DuckDBType | string,
   chunk: DuckDBDataChunk
 ) {
   await connection.run(`create or replace table t (v ${type})`);
@@ -790,15 +803,18 @@ test('flushing a slice never stores half of another slice\'s write', async () =>
 
 test('flushing a slice of any scalar type leaves other rows alone', async () => {
   await withConnection(async (connection) => {
-    const types = await cases(connection);
-    for (const [, expression] of fixedWidthTypes) {
+    await createEnumTypes(connection);
+    const types = (await cases(connection)).map(
+      ([type, a, b]) => [String(type), type, a, b] as const
+    );
+    for (const [name, expression] of fixedWidthTypes) {
       const source = await connection.runAndReadAll(
         `select ${expression} as v from range(1, 3) t(i)`
       );
       const [[a], [b]] = source.getRows();
-      types.push([source.columnType(0), a, b]);
+      types.push([name, source.columnType(0), a, b]);
     }
-    for (const [type, a, b] of types) {
+    for (const [name, type, a, b] of types) {
       const chunk = DuckDBDataChunk.create([type]);
       chunk.setRows([[a], [a], [null], [b]]);
       chunk.rowCount = 4; // drop the wrappers setRows used
@@ -809,9 +825,9 @@ test('flushing a slice of any scalar type leaves other rows alone', async () => 
       valueSlice.setItem(0, b);
 
       const assertStored = async (expected: DuckDBValue[]) => {
-        await storeChunk(connection, type, chunk);
+        await storeChunk(connection, name, chunk);
         const rows = await queryRows(connection, 'select v from t');
-        expect(rows.map(([v]) => String(v)), String(type)).toEqual(
+        expect(rows.map(([v]) => String(v)), name).toEqual(
           expected.map(String)
         );
       };
@@ -946,6 +962,7 @@ const everyType: [string, string][] = [
 
 test('a slice of any type stops at the end of what it was cut from', async () => {
   await withConnection(async (connection) => {
+    await createEnumTypes(connection);
     for (const [name, expression] of everyType) {
       const result = await connection.run(
         `select ${expression} as v from range(1, 6) t(i)`
@@ -973,6 +990,7 @@ test('a slice of any type stops at the end of what it was cut from', async () =>
 
 test('a slice of any type rejects a negative or fractional range', async () => {
   await withConnection(async (connection) => {
+    await createEnumTypes(connection);
     for (const [name, expression] of everyType) {
       const result = await connection.run(
         `select ${expression} as v from range(1, 6) t(i)`
