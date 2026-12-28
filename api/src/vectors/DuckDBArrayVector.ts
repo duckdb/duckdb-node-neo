@@ -7,15 +7,18 @@ import {
 } from '../values';
 import { DuckDBVector } from './DuckDBVector';
 import { DuckDBValidity } from './DuckDBValidity';
+import { flushesWholeVector } from './flushesWholeVector';
 import { createDuckDBVector } from './vectorRegistry';
 
 export class DuckDBArrayVector extends DuckDBVector<DuckDBArrayValue> {
+  private readonly parent: DuckDBArrayVector | null;
   private readonly arrayType: DuckDBArrayType;
   private readonly validity: DuckDBValidity;
   private readonly vector: duckdb.Vector;
   private readonly childData: DuckDBVector;
   private readonly _itemCount: number;
   private constructor(
+    parent: DuckDBArrayVector | null,
     arrayType: DuckDBArrayType,
     validity: DuckDBValidity,
     vector: duckdb.Vector,
@@ -23,6 +26,7 @@ export class DuckDBArrayVector extends DuckDBVector<DuckDBArrayValue> {
     itemCount: number
   ) {
     super();
+    this.parent = parent;
     this.arrayType = arrayType;
     this.validity = validity;
     this.vector = vector;
@@ -44,6 +48,7 @@ export class DuckDBArrayVector extends DuckDBVector<DuckDBArrayValue> {
       arrayType.valueType
     );
     return new DuckDBArrayVector(
+      null,
       arrayType,
       validity,
       vector,
@@ -89,14 +94,24 @@ export class DuckDBArrayVector extends DuckDBVector<DuckDBArrayValue> {
       this.validity.setItemValid(itemIndex, false);
     }
   }
+  /**
+   * Writes the values set with `setItem` to the native vector. Flushing a
+   * slice writes only its own rows, unless its items are or contain a LIST,
+   * MAP or VARIANT; then it flushes the whole vector.
+   */
   public override flush() {
+    if (this.parent && flushesWholeVector(this.arrayType)) {
+      this.parent.flush();
+      return;
+    }
     this.childData.flush();
     this.validity.flush(this.vector);
   }
   public override slice(offset: number, length: number): DuckDBArrayVector {
     return new DuckDBArrayVector(
+      this,
       this.arrayType,
-      this.validity.slice(offset),
+      this.validity.slice(offset, length),
       this.vector,
       this.childData.slice(
         offset * this.arrayType.length,

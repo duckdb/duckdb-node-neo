@@ -85,7 +85,7 @@ export class DuckDBUUIDVector extends DuckDBVector<DuckDBUUIDValue> {
         this.dataView.byteOffset + offset * 16,
         length * 16
       ),
-      this.validity.slice(offset),
+      this.validity.slice(offset, length),
       this.vector,
       length,
       this.itemOffset + offset

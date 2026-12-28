@@ -9,15 +9,18 @@ import {
 } from '../values';
 import { DuckDBVector } from './DuckDBVector';
 import { DuckDBValidity } from './DuckDBValidity';
+import { flushesWholeVector } from './flushesWholeVector';
 import { createDuckDBVector } from './vectorRegistry';
 
 export class DuckDBStructVector extends DuckDBVector<DuckDBStructValue> {
+  private readonly parent: DuckDBStructVector | null;
   private readonly structType: DuckDBStructType;
   private readonly _itemCount: number;
   private readonly entryVectors: readonly DuckDBVector[];
   private readonly validity: DuckDBValidity;
   private readonly vector: duckdb.Vector;
   private constructor(
+    parent: DuckDBStructVector | null,
     structType: DuckDBStructType,
     itemCount: number,
     entryVectors: readonly DuckDBVector[],
@@ -25,6 +28,7 @@ export class DuckDBStructVector extends DuckDBVector<DuckDBStructValue> {
     vector: duckdb.Vector
   ) {
     super();
+    this.parent = parent;
     this.structType = structType;
     this._itemCount = itemCount;
     this.entryVectors = entryVectors;
@@ -46,6 +50,7 @@ export class DuckDBStructVector extends DuckDBVector<DuckDBStructValue> {
     }
     const validity = DuckDBValidity.fromVector(vector, itemCount);
     return new DuckDBStructVector(
+      null,
       structType,
       itemCount,
       entryVectors,
@@ -136,7 +141,16 @@ export class DuckDBStructVector extends DuckDBVector<DuckDBStructValue> {
   ) {
     return this.entryVectors[entryIndex].setItem(itemIndex, value);
   }
+  /**
+   * Writes the values set with `setItem` to the native vector. Flushing a
+   * slice writes only its own rows, unless an entry is or contains a LIST,
+   * MAP or VARIANT; then it flushes the whole vector.
+   */
   public override flush() {
+    if (this.parent && flushesWholeVector(this.structType)) {
+      this.parent.flush();
+      return;
+    }
     for (const entryVector of this.entryVectors) {
       entryVector.flush();
     }
@@ -144,10 +158,11 @@ export class DuckDBStructVector extends DuckDBVector<DuckDBStructValue> {
   }
   public override slice(offset: number, length: number): DuckDBStructVector {
     return new DuckDBStructVector(
+      this,
       this.structType,
       length,
       this.entryVectors.map((entryVector) => entryVector.slice(offset, length)),
-      this.validity.slice(offset),
+      this.validity.slice(offset, length),
       this.vector
     );
   }

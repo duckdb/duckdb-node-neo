@@ -100,7 +100,7 @@ export class DuckDBDecimal64Vector extends DuckDBVector<DuckDBDecimalValue> {
         this.dataView.byteOffset + offset * 8,
         length * 8
       ),
-      this.validity.slice(offset),
+      this.validity.slice(offset, length),
       this.vector,
       length,
       this.itemOffset + offset

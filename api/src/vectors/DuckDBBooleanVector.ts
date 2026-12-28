@@ -80,7 +80,7 @@ export class DuckDBBooleanVector extends DuckDBVector<boolean> {
         this.dataView.byteOffset + offset * duckdb.sizeof_bool,
         length * duckdb.sizeof_bool
       ),
-      this.validity.slice(offset),
+      this.validity.slice(offset, length),
       this.vector,
       length,
       this.itemOffset + offset

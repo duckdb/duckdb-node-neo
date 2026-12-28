@@ -77,7 +77,7 @@ export class DuckDBDateVector extends DuckDBVector<DuckDBDateValue> {
   public override slice(offset: number, length: number): DuckDBDateVector {
     return new DuckDBDateVector(
       this.items.subarray(offset, offset + length),
-      this.validity.slice(offset),
+      this.validity.slice(offset, length),
       this.vector,
       this.itemOffset + offset
     );

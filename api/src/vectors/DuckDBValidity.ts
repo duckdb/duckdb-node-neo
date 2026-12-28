@@ -29,6 +29,8 @@ interface ValidityMask {
   data: Uint8Array | null;
   /** Size of the whole mask, rounded up to a multiple of 64 bits. */
   readonly byteLength: number;
+  /** Number of rows in the whole vector. */
+  readonly itemCount: number;
 }
 
 // DuckDB stores validity in native-endian uint64_t words, low bit first.
@@ -47,12 +49,27 @@ function byteIndex(data: Uint8Array, bit: number): number {
   return littleEndian ? byte : (byte ^ 7) >>> 0;
 }
 
+/** Copies one bit of a mask to a buffer that starts at the mask's `startByte`. */
+function copyBit(
+  mask: Uint8Array,
+  target: Uint8Array,
+  bit: number,
+  startByte: number
+) {
+  const index = byteIndex(mask, bit);
+  const bitMask = 1 << (bit & 7);
+  target[index - startByte] =
+    (target[index - startByte] & ~bitMask) | (mask[index] & bitMask);
+}
+
 export class DuckDBValidity {
   private readonly mask: ValidityMask;
   private readonly offset: number;
-  private constructor(mask: ValidityMask, offset: number) {
+  private readonly itemCount: number;
+  private constructor(mask: ValidityMask, offset: number, itemCount: number) {
     this.mask = mask;
     this.offset = offset;
+    this.itemCount = itemCount;
   }
   public static fromVector(
     vector: duckdb.Vector,
@@ -60,7 +77,7 @@ export class DuckDBValidity {
   ): DuckDBValidity {
     const byteLength = Math.ceil(itemCount / 64) * 8;
     const data = duckdb.vector_get_validity(vector, byteLength);
-    return new DuckDBValidity({ data, byteLength }, 0);
+    return new DuckDBValidity({ data, byteLength, itemCount }, 0, itemCount);
   }
   public itemValid(itemIndex: number): boolean {
     const { data } = this.mask;
@@ -89,23 +106,44 @@ export class DuckDBValidity {
     }
   }
   /**
-   * Writes the whole mask, not just this slice's rows: rows are bits, so a
-   * slice's rows need not start or end on a byte boundary.
+   * Writes the NULLs of this slice's rows. Other rows keep the validity they
+   * have in the native vector, because their data is not written either.
    */
   public flush(vector: duckdb.Vector) {
-    const { data } = this.mask;
-    if (data) {
-      duckdb.vector_ensure_validity_writable(vector);
-      duckdb.copy_data_to_vector_validity(
-        vector,
-        0,
-        data.buffer as ArrayBuffer,
-        data.byteOffset,
-        data.byteLength
-      );
+    const { data, itemCount } = this.mask;
+    const start = Math.max(this.offset, 0);
+    const end = Math.min(this.offset + this.itemCount, itemCount);
+    if (!data || start >= end) {
+      return;
     }
+    duckdb.vector_ensure_validity_writable(vector);
+    // Write whole 64-bit words. In the first and last, rows outside the slice
+    // keep their native bits.
+    const startByte = Math.floor(start / 64) * 8;
+    const endByte = Math.ceil(end / 64) * 8;
+    const firstBit = startByte * 8;
+    const lastBit = Math.min(endByte * 8, itemCount);
+    let source = data.subarray(startByte, endByte);
+    if (firstBit < start || end < lastBit) {
+      const native = duckdb.vector_get_validity(vector, endByte);
+      // Not `source.slice()`: for a Buffer, that is a view of the same bytes.
+      source = new Uint8Array(source);
+      for (let bit = firstBit; bit < start; bit++) {
+        copyBit(native, source, bit, startByte);
+      }
+      for (let bit = end; bit < lastBit; bit++) {
+        copyBit(native, source, bit, startByte);
+      }
+    }
+    duckdb.copy_data_to_vector_validity(
+      vector,
+      startByte,
+      source.buffer as ArrayBuffer,
+      source.byteOffset,
+      source.byteLength
+    );
   }
-  public slice(offset: number): DuckDBValidity {
-    return new DuckDBValidity(this.mask, this.offset + offset);
+  public slice(offset: number, length: number): DuckDBValidity {
+    return new DuckDBValidity(this.mask, this.offset + offset, length);
   }
 }

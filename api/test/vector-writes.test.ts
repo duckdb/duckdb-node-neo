@@ -663,6 +663,209 @@ test('flushing a slice of a new VARIANT vector stores the unset rows as NULL', a
   });
 });
 
+// Types whose slices flush only their own rows, with two values of each.
+const ownRowsTypes: [string, string, string][] = [
+  ['INTEGER', '1', '2'],
+  ['BIGINT', '1', '2'],
+  ['BOOLEAN', 'false', 'true'],
+  ['DOUBLE', '1.5', '2.5'],
+  ['HUGEINT', '1', '2'],
+  ['UUID', 'uuid()', 'uuid()'],
+  ["ENUM('x', 'y')", "'x'", "'y'"],
+  ['VARCHAR', "'short'", "'a string longer than twelve bytes'"],
+  ['BLOB', "'short'", "'a blob longer than twelve bytes'"],
+  ['INTEGER[2]', '[1, 2]', '[3, 4]'],
+  ['VARCHAR[2]', "['a', 'b']", "['a string longer than twelve bytes', 'c']"],
+  [
+    'STRUCT(a INTEGER, s VARCHAR)',
+    "{'a': 1, 's': 'short'}",
+    "{'a': 2, 's': 'a string longer than twelve bytes'}",
+  ],
+  ['TUPLE(INTEGER, VARCHAR)', "row(1, 'a')", "row(2, 'b')"],
+  [
+    'UNION(n INTEGER, s VARCHAR)',
+    'union_value(n := 1)',
+    "union_value(s := 'a string longer than twelve bytes')",
+  ],
+];
+
+// Types with a LIST, MAP or VARIANT inside, whose slices flush the whole vector.
+const wholeVectorTypes: [string, string, string][] = [
+  ['INTEGER[]', '[1]', '[2, 3]'],
+  ['INTEGER[][2]', '[[1], [2, 3]]', '[[4, 5], []]'],
+  [
+    'STRUCT(a INTEGER, l INTEGER[])',
+    "{'a': 1, 'l': [1]}",
+    "{'a': 2, 'l': [2, 3]}",
+  ],
+  ['TUPLE(INTEGER, INTEGER[])', 'row(1, [1])', 'row(2, [2, 3])'],
+  [
+    'STRUCT(a INTEGER, s STRUCT(b VARCHAR, v VARIANT))',
+    "{'a': 1, 's': {'b': 'x', 'v': 1::VARIANT}}",
+    "{'a': 2, 's': {'b': 'y', 'v': [2, 3]::VARIANT}}",
+  ],
+  [
+    'STRUCT(a INTEGER, l INTEGER[])[2]',
+    "[{'a': 1, 'l': [1]}, {'a': 2, 'l': []}]",
+    "[{'a': 3, 'l': []}, {'a': 4, 'l': [2, 3]}]",
+  ],
+  [
+    'UNION(n INTEGER, l INTEGER[])',
+    'union_value(n := 1)',
+    'union_value(l := [2, 3])',
+  ],
+  [
+    'STRUCT(a INTEGER, u UNION(n INTEGER, l INTEGER[]))',
+    "{'a': 1, 'u': union_value(n := 1)}",
+    "{'a': 2, 'u': union_value(l := [2, 3])}",
+  ],
+  [
+    'STRUCT(a INTEGER, m MAP(INTEGER, VARCHAR))',
+    "{'a': 1, 'm': map([1], ['x'])}",
+    "{'a': 2, 'm': map([2, 3], ['y', 'z'])}",
+  ],
+];
+
+test('flushing a slice never stores half of another slice\'s write', async () => {
+  await withConnection(async (connection) => {
+    for (const [types, flushesWholeVector] of [
+      [ownRowsTypes, false],
+      [wholeVectorTypes, true],
+    ] as const) {
+      for (const [type, a, b] of types) {
+        await connection.run(`create or replace table src as
+          select i, v from (values
+            (0, (${a})::${type}), (1, (${b})::${type}), (2, null)
+          ) t(i, v)`);
+        const rows = await queryRows(
+          connection,
+          'select v from src order by i'
+        );
+        const [valueA, valueB, valueNull] = rows.map(([v]) => v);
+        for (const [from, oldValue, newValue] of [
+          ['a value to a value', valueA, valueB],
+          ['NULL to a value', valueNull, valueB],
+          ['a value to NULL', valueA, valueNull],
+        ] as const) {
+          const oldRow = oldValue === null ? 2 : 0;
+          const chunk = (
+            await connection.run(`
+              select v from src join (values (0, 0), (1, 1), (2, ${oldRow}), (3, 1))
+                o(position, i) using (i)
+              order by position`)
+          ).getChunk(0);
+          const parent = chunk.getColumnVector(0);
+          const written = parent.slice(2, 1);
+          written.setItem(0, newValue);
+
+          const check = async (row2: DuckDBValue, when: string) => {
+            await storeChunk(connection, parent.type, chunk);
+            // The NULL check is in SQL, because reading a UNION in JS also
+            // returns null for a non-NULL row with a NULL tag.
+            const stored = await queryRows(
+              connection,
+              'select v, v is null from t order by rowid'
+            );
+            expect(stored, `${type}, ${from}, ${when}`).toEqual(
+              [valueA, valueB, row2, valueB].map((v) => [v, v === null])
+            );
+          };
+          for (const other of [parent.slice(0, 2), parent.slice(3, 1)]) {
+            other.flush();
+            await check(
+              flushesWholeVector ? newValue : oldValue,
+              'another slice flushed'
+            );
+          }
+          written.flush();
+          await check(newValue, 'both slices flushed');
+          expect(parent.getItem(2), `${type}, ${from}`).toEqual(newValue);
+        }
+      }
+    }
+  });
+});
+
+test('flushing a slice of any scalar type leaves other rows alone', async () => {
+  await withConnection(async (connection) => {
+    const types = await cases(connection);
+    for (const [, expression] of fixedWidthTypes) {
+      const source = await connection.runAndReadAll(
+        `select ${expression} as v from range(1, 3) t(i)`
+      );
+      const [[a], [b]] = source.getRows();
+      types.push([source.columnType(0), a, b]);
+    }
+    for (const [type, a, b] of types) {
+      const chunk = DuckDBDataChunk.create([type]);
+      chunk.setRows([[a], [a], [null], [b]]);
+      chunk.rowCount = 4; // drop the wrappers setRows used
+      const parent = chunk.getColumnVector(0);
+      const nullSlice = parent.slice(1, 1);
+      nullSlice.setItem(0, null);
+      const valueSlice = parent.slice(2, 1);
+      valueSlice.setItem(0, b);
+
+      const assertStored = async (expected: DuckDBValue[]) => {
+        await storeChunk(connection, type, chunk);
+        const rows = await queryRows(connection, 'select v from t');
+        expect(rows.map(([v]) => String(v)), String(type)).toEqual(
+          expected.map(String)
+        );
+      };
+      parent.slice(0, 1).flush();
+      await assertStored([a, a, null, b]);
+      nullSlice.flush();
+      await assertStored([a, null, null, b]);
+      valueSlice.flush();
+      await assertStored([a, null, b, b]);
+    }
+  });
+});
+
+test('flushing a slice stores only its own rows\' NULLs', async () => {
+  await withConnection(async (connection) => {
+    // The first and last rows of the slices are within a byte, at the end of
+    // a byte, and at the end of a 64-bit word.
+    for (const [offset, length] of [
+      [0, 3],
+      [3, 2],
+      [5, 11],
+      [8, 8],
+      [60, 9],
+      [64, 64],
+      [70, 60],
+      [128, 2],
+      [40, 0],
+      [125, 100], // past the end of the vector and of its validity mask
+    ]) {
+      for (const hasNulls of [false, true]) {
+        const wasNull = (i: number) => hasNulls && i % 3 === 0;
+        const chunk = (
+          await connection.run(`
+            select case when ${hasNulls} and i % 3 = 0 then null else i::INTEGER end
+            from range(130) t(i)`)
+        ).getChunk(0);
+        const parent = chunk.getColumnVector(0);
+        // Swap NULLs and values in every row, but flush only the slice.
+        for (let i = 0; i < 130; i++) {
+          parent.setItem(i, wasNull(i) ? i : null);
+        }
+        parent.slice(offset, length).flush();
+        await storeChunk(connection, INTEGER, chunk);
+        const expected = Array.from({ length: 130 }, (_, i) => {
+          const inSlice = i >= offset && i < offset + length;
+          return wasNull(i) === inSlice ? i : null;
+        });
+        expect(
+          (await queryRows(connection, 'select v from t')).map(([v]) => v),
+          `rows ${offset} to ${offset + length}, NULLs before: ${hasNulls}`
+        ).toEqual(expected);
+      }
+    }
+  });
+});
+
 test('a string vector and its slices see each other\'s writes', async () => {
   await withConnection(async (connection) => {
     for (const [type, short, long] of await cases(connection)) {

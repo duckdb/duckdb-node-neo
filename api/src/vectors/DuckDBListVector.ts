@@ -89,6 +89,15 @@ export class DuckDBListVector extends DuckDBVector<DuckDBListValue> {
   // after a flush, the current entries and child vector; so a write through
   // either is visible to both.
 
+  /**
+   * Returns this row's elements as a slice of `childVector`, or null if the
+   * row is NULL. A list set with `setItem` is not in `childVector` until a
+   * flush; until then, the slice still covers the row's previous elements.
+   *
+   * Flushing the LIST, through this vector, its parent or another slice, can
+   * move the elements. Get a new item vector after that: flushing an old one
+   * can overwrite other rows' elements.
+   */
   public getItemVector(itemIndex: number): DuckDBVector | null {
     if (this.parentList) {
       return this.parentList.getItemVector(this.itemOffset + itemIndex);
@@ -119,7 +128,10 @@ export class DuckDBListVector extends DuckDBVector<DuckDBListValue> {
     }
     return Number(this.entryData[itemIndex * 2 + 1]);
   }
-  /** The (flat) child vector backing all rows' list elements. */
+  /**
+   * The (flat) child vector backing all rows' list elements. Flushing the
+   * LIST replaces it, so get it again after that, as for `getItemVector`.
+   */
   public get childVector(): DuckDBVector {
     if (this.parentList) {
       return this.parentList.childVector;
@@ -229,7 +241,7 @@ export class DuckDBListVector extends DuckDBVector<DuckDBListValue> {
         entryDataStartIndex,
         entryDataStartIndex + length * 2
       ),
-      this.validity.slice(offset),
+      this.validity.slice(offset, length),
       this.vector,
       this.childData,
       offset,
