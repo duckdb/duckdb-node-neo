@@ -60,6 +60,10 @@ export class DuckDBBigNumVector extends DuckDBVector<bigint> {
     return this._itemCount;
   }
   public override getItem(itemIndex: number): bigint | null {
+    checkItemIndex(itemIndex, this.itemCount);
+    return this.readItem(itemIndex);
+  }
+  protected override readItem(itemIndex: number): bigint | null {
     const cachedItem = this.itemCache[this.itemOffset + itemIndex];
     if (cachedItem !== undefined) {
       return cachedItem;

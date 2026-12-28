@@ -107,7 +107,7 @@ export class DuckDBDataChunk {
     const vector = this.getColumnVector(columnIndex);
     const type = vector.type;
     for (let rowIndex = 0; rowIndex < vector.itemCount; rowIndex++) {
-      visitValue(vector.getItem(rowIndex), rowIndex, columnIndex, type);
+      visitValue(vector['readItem'](rowIndex), rowIndex, columnIndex, type);
     }
   }
   public appendColumnValues(columnIndex: number, values: DuckDBValue[]) {

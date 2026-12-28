@@ -173,6 +173,10 @@ export class DuckDBVariantVector extends DuckDBVector<DuckDBVariantValue> {
    * it was given; any other row is decoded from the vector.
    */
   public override getItem(itemIndex: number): DuckDBVariantValue | null {
+    checkItemIndex(itemIndex, this.itemCount);
+    return this.readItem(itemIndex);
+  }
+  protected override readItem(itemIndex: number): DuckDBVariantValue | null {
     const cachedItem = this.itemCache[this.cacheOffset + itemIndex];
     if (cachedItem !== undefined) {
       return cachedItem;
@@ -202,12 +206,12 @@ export class DuckDBVariantVector extends DuckDBVector<DuckDBVariantValue> {
       valuesIdxVec: childrenInner.entryVectorAt(1) as DuckDBUIntegerVector,
       typeIdVec: valuesInner.entryVectorAt(0) as DuckDBUTinyIntVector,
       byteOffsetVec: valuesInner.entryVectorAt(1) as DuckDBUIntegerVector,
-      valuesOffset: this.valuesList.getEntryOffset(itemIndex),
-      valuesLength: this.valuesList.getEntryLength(itemIndex),
-      childrenOffset: this.childrenList.getEntryOffset(itemIndex),
-      childrenLength: this.childrenList.getEntryLength(itemIndex),
-      keysOffset: this.keysList.getEntryOffset(itemIndex),
-      keysLength: this.keysList.getEntryLength(itemIndex),
+      valuesOffset: this.valuesList['readEntryOffset'](itemIndex),
+      valuesLength: this.valuesList['readEntryLength'](itemIndex),
+      childrenOffset: this.childrenList['readEntryOffset'](itemIndex),
+      childrenLength: this.childrenList['readEntryLength'](itemIndex),
+      keysOffset: this.keysList['readEntryOffset'](itemIndex),
+      keysLength: this.keysList['readEntryLength'](itemIndex),
     };
     const root = this.decodeNode(0, row);
     return new DuckDBVariantValue(root.value, root.type);

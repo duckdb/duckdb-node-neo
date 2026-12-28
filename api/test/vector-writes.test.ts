@@ -7,8 +7,10 @@ import {
   BOOLEAN,
   DuckDBBlobVector,
   DuckDBDataChunk,
+  DuckDBDecimal16Vector,
   DuckDBConnection,
   DuckDBGeometryValue,
+  DuckDBHugeIntVector,
   DuckDBListVector,
   DuckDBStructVector,
   DuckDBTupleVector,
@@ -262,7 +264,7 @@ test('invalid bit indices leave the validity mask unchanged', () => {
   chunk.setColumns([[10, 20, null]]);
   const vector = chunk.getColumnVector(0);
   for (const index of [-1, 64]) {
-    expect(() => vector.getItem(index)).toThrow(TypeError);
+    expect(() => vector.getItem(index)).toThrow(RangeError);
     expect(() => vector.setItem(index, null)).toThrow(RangeError);
   }
   expect(() => vector.getItem(1.5)).toThrow(RangeError);
@@ -1019,6 +1021,30 @@ test('a slice of any type rejects a negative or fractional range', async () => {
   });
 });
 
+/**
+ * Returns a vector of five rows, of which rows 1 and 3 are NULL, and slices of
+ * it, each with a name and some indexes that are not one of its rows.
+ */
+function targetsAndRowsOutside(
+  vector: DuckDBVector
+): [string, DuckDBVector, number[]][] {
+  const notRows = [0.5, 1.5, NaN, Infinity, -Infinity];
+  return [
+    // Row 5 has a bit in the validity mask, but row 64 does not.
+    ['whole vector', vector, [-1, 5, 64, ...notRows]],
+    // Row 3 is NULL and row 4 is not.
+    ['first rows', vector.slice(0, 3), [-1, 3, 4, 5, 64, ...notRows]],
+    // Row -1 is row 1, and row 2 is row 4.
+    ['middle rows', vector.slice(2, 2), [-2, -1, 2, 3, 64, ...notRows]],
+    [
+      'slice of a slice',
+      vector.slice(1, 3).slice(1, 1),
+      [-2, -1, 1, 2, ...notRows],
+    ],
+    ['no rows', vector.slice(2, 0), [-1, 0, 1, ...notRows]],
+  ];
+}
+
 test('setItem of any type rejects a row outside the vector or slice', async () => {
   await withConnection(async (connection) => {
     await createEnumTypes(connection);
@@ -1034,18 +1060,9 @@ test('setItem of any type rejects a row outside the vector or slice', async () =
           ? [true, true, true, true, true]
           : [false, true, false, true, false]
       );
-      const targets = [
-        // Row 5 has a bit in the validity mask, but row 64 does not.
-        ['whole vector', vector, [-1, 5, 64]],
-        // Row 3 is NULL and row 4 is not.
-        ['first rows', vector.slice(0, 3), [-1, 3, 4, 5, 64]],
-        // Row -1 is row 1, and row 2 is row 4.
-        ['middle rows', vector.slice(2, 2), [-2, -1, 2, 3, 64]],
-        ['slice of a slice', vector.slice(1, 3).slice(1, 1), [-2, -1, 1, 2]],
-        ['no rows', vector.slice(2, 0), [-1, 0, 1]],
-      ] as const;
+      const targets = targetsAndRowsOutside(vector);
       for (const [part, target, outside] of targets) {
-        for (const index of [...outside, 0.5, 1.5, NaN, Infinity, -Infinity]) {
+        for (const index of outside) {
           for (const value of [items[0], null]) {
             expect(
               () => target.setItem(index, value),
@@ -1076,6 +1093,169 @@ test('setItem of any type rejects a row outside the vector or slice', async () =
       ).toEqual(items.map((item) => [item, item === null]));
     }
   });
+});
+
+test('getItem of any type rejects a row outside the vector or slice', async () => {
+  await withConnection(async (connection) => {
+    await createEnumTypes(connection);
+    for (const [name, expression] of everyType) {
+      const source = `select case when i not in (2, 4) then ${expression} end as v
+        from range(1, 6) t(i)`;
+      const chunk = (await connection.run(source)).getChunk(0);
+      const vector = chunk.getColumnVector(0);
+      // Some types cache the rows they have read or written, and share them with
+      // slices.
+      // Read the expected rows from another vector, so none are cached yet.
+      const items = new DuckDBDataChunk(chunk.chunk)
+        .getColumnVector(0)
+        .toArray();
+      for (const when of ['before reading', 'after reading', 'after writing']) {
+        if (when === 'after writing') {
+          items.forEach((item, i) => vector.setItem(i, item));
+        }
+        for (const [part, target, outside] of targetsAndRowsOutside(vector)) {
+          for (const index of outside) {
+            expect(
+              () => target.getItem(index),
+              `${name}, ${part}, row ${index}, ${when}`
+            ).toThrowError(
+              new RangeError(
+                `item index must be a non-negative integer less than ${target.itemCount}: ${index}`
+              )
+            );
+          }
+        }
+        expect(vector.toArray(), `${name}, ${when}`).toEqual(items);
+      }
+    }
+  });
+});
+
+// Every method other than `getItem` that reads one row, with a type that has it.
+const rowReaders: [
+  string,
+  string,
+  (vector: DuckDBVector, index: number) => unknown,
+][] = [
+  ...(
+    ['isItemValid', 'getEntryOffset', 'getEntryLength', 'getItemVector'] as const
+  ).map((method): (typeof rowReaders)[number] => [
+    `LIST ${method}`,
+    '[i, i + 1]',
+    (vector, index) => (vector as DuckDBListVector)[method](index),
+  ]),
+  [
+    'STRUCT isItemValid',
+    "{'a': i}",
+    (vector, index) => (vector as DuckDBStructVector).isItemValid(index),
+  ],
+  [
+    'STRUCT getItemValue',
+    "{'a': i}",
+    (vector, index) => (vector as DuckDBStructVector).getItemValue(index, 0),
+  ],
+  [
+    'tuple getItemValue',
+    'row(i)',
+    (vector, index) => (vector as DuckDBTupleVector).getItemValue(index, 0),
+  ],
+  [
+    'BLOB getItemBytes',
+    "('b' || i)::BLOB",
+    (vector, index) => (vector as DuckDBBlobVector).getItemBytes(index),
+  ],
+  ...['DECIMAL(4,1)', 'DECIMAL(9,1)', 'DECIMAL(18,1)', 'DECIMAL(38,1)'].map(
+    (type): (typeof rowReaders)[number] => [
+      `${type} getScaledValue`,
+      `i::${type}`,
+      (vector, index) => (vector as DuckDBDecimal16Vector).getScaledValue(index),
+    ]
+  ),
+  ...['HUGEINT', 'UHUGEINT'].map((type): (typeof rowReaders)[number] => [
+    `${type} getDouble`,
+    `i::${type}`,
+    (vector, index) => (vector as DuckDBHugeIntVector).getDouble(index),
+  ]),
+];
+
+test('every row reader rejects a row outside the vector or slice', async () => {
+  await withConnection(async (connection) => {
+    for (const [name, expression, read] of rowReaders) {
+      const result = await connection.run(
+        `select case when i not in (2, 4) then ${expression} end as v
+         from range(1, 6) t(i)`
+      );
+      const vector = result.getChunk(0).getColumnVector(0);
+      // Some types cache the rows they have read, and share them with slices.
+      for (const when of ['before reading', 'after reading']) {
+        for (const [part, target, outside] of targetsAndRowsOutside(vector)) {
+          for (const index of outside) {
+            expect(
+              () => read(target, index),
+              `${name}, ${part}, row ${index}, ${when}`
+            ).toThrowError(
+              new RangeError(
+                `item index must be a non-negative integer less than ${target.itemCount}: ${index}`
+              )
+            );
+          }
+          for (let index = 0; index < target.itemCount; index++) {
+            expect(() => read(target, index), name).not.toThrow();
+          }
+        }
+        vector.toArray();
+      }
+    }
+  });
+});
+
+test('reading one row of a chunk rejects a row outside the chunk', () => {
+  const chunk = DuckDBDataChunk.create([INTEGER, LIST(INTEGER)]);
+  chunk.setRows([[1, listValue([2])]]);
+  expect(chunk.getRowValues(0)).toEqual([1, listValue([2])]);
+  for (const index of [-1, 1, 0.5]) {
+    expect(() => chunk.getRowValues(index)).toThrow(RangeError);
+  }
+});
+
+test('reading a chunk by row stops if a callback removes the rows', () => {
+  for (const read of [
+    (chunk: DuckDBDataChunk, removeRows: () => void) =>
+      chunk.visitRowMajor(removeRows),
+    (chunk: DuckDBDataChunk, removeRows: () => void) =>
+      chunk.visitRows(removeRows),
+  ]) {
+    const chunk = DuckDBDataChunk.create([INTEGER]);
+    chunk.setRows([[1], [2], [3]]);
+    let calls = 0;
+    expect(() =>
+      read(chunk, () => {
+        calls++;
+        chunk.rowCount = 1;
+      })
+    ).toThrow(RangeError);
+    expect(calls).toBe(1);
+  }
+});
+
+test('a vector class outside this package needs only the public getItem', () => {
+  class CountingVector extends DuckDBVector<number> {
+    public override get type() {
+      return INTEGER;
+    }
+    public override get itemCount() {
+      return 3;
+    }
+    public override getItem(itemIndex: number) {
+      return itemIndex * 10;
+    }
+    public override setItem() {}
+    public override flush() {}
+    protected override sliceRows() {
+      return this;
+    }
+  }
+  expect(new CountingVector().toArray()).toEqual([0, 10, 20]);
 });
 
 test('writing part of a STRUCT or tuple row rejects a row outside the slice', async () => {

@@ -55,6 +55,10 @@ export class DuckDBUUIDVector extends DuckDBVector<DuckDBUUIDValue> {
     return this._itemCount;
   }
   public override getItem(itemIndex: number): DuckDBUUIDValue | null {
+    checkItemIndex(itemIndex, this.itemCount);
+    return this.readItem(itemIndex);
+  }
+  protected override readItem(itemIndex: number): DuckDBUUIDValue | null {
     return this.validity.itemValid(itemIndex)
       ? DuckDBUUIDValue.fromStoredHugeInt(
           getInt128(this.dataView, itemIndex * 16)

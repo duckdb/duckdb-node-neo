@@ -72,6 +72,10 @@ export class DuckDBArrayVector extends DuckDBVector<DuckDBArrayValue> {
     return this._itemCount;
   }
   public override getItem(itemIndex: number): DuckDBArrayValue | null {
+    checkItemIndex(itemIndex, this.itemCount);
+    return this.readItem(itemIndex);
+  }
+  protected override readItem(itemIndex: number): DuckDBArrayValue | null {
     if (!this.validity.itemValid(itemIndex)) {
       return null;
     }
@@ -79,7 +83,7 @@ export class DuckDBArrayVector extends DuckDBVector<DuckDBArrayValue> {
     const startIndex = itemIndex * this.arrayType.length;
     const items: DuckDBValue[] = [];
     for (let i = 0; i < this.arrayType.length; i++) {
-      items.push(this.childData.getItem(startIndex + i));
+      items.push(this.childData['readItem'](startIndex + i));
     }
     return new DuckDBArrayValue(items);
   }

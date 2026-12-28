@@ -66,6 +66,10 @@ export class DuckDBStructVector extends DuckDBVector<DuckDBStructValue> {
     return this._itemCount;
   }
   public override getItem(itemIndex: number): DuckDBStructValue | null {
+    checkItemIndex(itemIndex, this.itemCount);
+    return this.readItem(itemIndex);
+  }
+  protected override readItem(itemIndex: number): DuckDBStructValue | null {
     if (!this.validity.itemValid(itemIndex)) {
       return null;
     }
@@ -75,19 +79,33 @@ export class DuckDBStructVector extends DuckDBVector<DuckDBStructValue> {
       setProperty(
         entries,
         this.structType.entryNames[i],
-        this.entryVectors[i].getItem(itemIndex)
+        this.entryVectors[i]['readItem'](itemIndex)
       );
     }
     return new DuckDBStructValue(entries);
   }
+  /**
+   * Returns the value of one entry of the row at `itemIndex`, or null if the
+   * row or the entry is NULL.
+   *
+   * Throws a `RangeError` if there is no row at `itemIndex`.
+   */
   public getItemValue(
+    itemIndex: number,
+    entryIndex: number
+  ): DuckDBValue | null {
+    checkItemIndex(itemIndex, this.itemCount);
+    return this.readItemValue(itemIndex, entryIndex);
+  }
+  /** `getItemValue` for an `itemIndex` that is already checked. */
+  private readItemValue(
     itemIndex: number,
     entryIndex: number
   ): DuckDBValue | null {
     if (!this.validity.itemValid(itemIndex)) {
       return null;
     }
-    return this.entryVectors[entryIndex].getItem(itemIndex);
+    return this.entryVectors[entryIndex]['readItem'](itemIndex);
   }
   /**
    * Returns the underlying child vector for entry `index`. Useful for
@@ -102,8 +120,11 @@ export class DuckDBStructVector extends DuckDBVector<DuckDBStructValue> {
    * for callers overlaying a logical type on a STRUCT vector that need to
    * distinguish a SQL-NULL row from a row whose children just happen to
    * be NULL.
+   *
+   * Throws a `RangeError` if there is no row at `itemIndex`.
    */
   public isItemValid(itemIndex: number): boolean {
+    checkItemIndex(itemIndex, this.itemCount);
     return this.validity.itemValid(itemIndex);
   }
   /**

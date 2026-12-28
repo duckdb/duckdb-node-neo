@@ -43,6 +43,10 @@ export class DuckDBIntegerVector extends DuckDBVector<number> {
     return this.items.length;
   }
   public override getItem(itemIndex: number): number | null {
+    checkItemIndex(itemIndex, this.itemCount);
+    return this.readItem(itemIndex);
+  }
+  protected override readItem(itemIndex: number): number | null {
     return this.validity.itemValid(itemIndex) ? this.items[itemIndex] : null;
   }
   public setItem(itemIndex: number, value: number | null) {

@@ -62,6 +62,10 @@ export class DuckDBBlobVector extends DuckDBVector<DuckDBBlobValue> {
     return this._itemCount;
   }
   public override getItem(itemIndex: number): DuckDBBlobValue | null {
+    checkItemIndex(itemIndex, this.itemCount);
+    return this.readItem(itemIndex);
+  }
+  protected override readItem(itemIndex: number): DuckDBBlobValue | null {
     const cachedItem = this.itemCache[this.itemOffset + itemIndex];
     if (cachedItem !== undefined) {
       return cachedItem;
@@ -85,8 +89,11 @@ export class DuckDBBlobVector extends DuckDBVector<DuckDBBlobValue> {
    * string_t data for inline payloads (≤12 bytes); for larger payloads
    * it's a fresh allocation returned by the native bindings. Treat the
    * result as read-only either way.
+   *
+   * Throws a `RangeError` if there is no row at `itemIndex`.
    */
   public getItemBytes(itemIndex: number): Uint8Array | null {
+    checkItemIndex(itemIndex, this.itemCount);
     const cachedItem = this.itemCache[this.itemOffset + itemIndex];
     if (cachedItem !== undefined) {
       return cachedItem?.bytes ?? null;

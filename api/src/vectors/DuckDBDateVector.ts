@@ -46,6 +46,10 @@ export class DuckDBDateVector extends DuckDBVector<DuckDBDateValue> {
     return this.items.length;
   }
   public override getItem(itemIndex: number): DuckDBDateValue | null {
+    checkItemIndex(itemIndex, this.itemCount);
+    return this.readItem(itemIndex);
+  }
+  protected override readItem(itemIndex: number): DuckDBDateValue | null {
     return this.validity.itemValid(itemIndex)
       ? new DuckDBDateValue(this.items[itemIndex])
       : null;
