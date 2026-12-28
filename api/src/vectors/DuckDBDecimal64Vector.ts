@@ -66,11 +66,22 @@ export class DuckDBDecimal64Vector extends DuckDBVector<DuckDBDecimalValue> {
     return this._itemCount;
   }
   public override getItem(itemIndex: number): DuckDBDecimalValue | null {
+    checkItemIndex(itemIndex, this.itemCount);
+    return this.readItem(itemIndex);
+  }
+  protected override readItem(itemIndex: number): DuckDBDecimalValue | null {
     return this.validity.itemValid(itemIndex)
       ? getDecimal64(this.dataView, itemIndex * 8, this.decimalType)
       : null;
   }
+  /**
+   * Returns the row's unscaled integer, or null if the row is NULL: for a scale
+   * of 1, 2.5 is 25.
+   *
+   * Throws a `RangeError` if there is no row at `itemIndex`.
+   */
   public getScaledValue(itemIndex: number): bigint | null {
+    checkItemIndex(itemIndex, this.itemCount);
     return this.validity.itemValid(itemIndex)
       ? getInt64(this.dataView, itemIndex * 8)
       : null;

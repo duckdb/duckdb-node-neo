@@ -52,11 +52,21 @@ export class DuckDBHugeIntVector extends DuckDBVector<bigint> {
     return this._itemCount;
   }
   public override getItem(itemIndex: number): bigint | null {
+    checkItemIndex(itemIndex, this.itemCount);
+    return this.readItem(itemIndex);
+  }
+  protected override readItem(itemIndex: number): bigint | null {
     return this.validity.itemValid(itemIndex)
       ? getInt128(this.dataView, itemIndex * 16)
       : null;
   }
+  /**
+   * Returns the row's value as the nearest number, or null if the row is NULL.
+   *
+   * Throws a `RangeError` if there is no row at `itemIndex`.
+   */
   public getDouble(itemIndex: number): number | null {
+    checkItemIndex(itemIndex, this.itemCount);
     return this.validity.itemValid(itemIndex)
       ? duckdb.hugeint_to_double(getInt128(this.dataView, itemIndex * 16))
       : null;

@@ -47,6 +47,10 @@ export class DuckDBEnum16Vector extends DuckDBVector<string> {
     return this.items.length;
   }
   public override getItem(itemIndex: number): string | null {
+    checkItemIndex(itemIndex, this.itemCount);
+    return this.readItem(itemIndex);
+  }
+  protected override readItem(itemIndex: number): string | null {
     return this.validity.itemValid(itemIndex)
       ? this.enumType.values[this.items[itemIndex]]
       : null;

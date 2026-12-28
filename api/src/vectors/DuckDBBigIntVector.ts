@@ -46,6 +46,10 @@ export class DuckDBBigIntVector extends DuckDBVector<bigint> {
     return this.items.length;
   }
   public override getItem(itemIndex: number): bigint | null {
+    checkItemIndex(itemIndex, this.itemCount);
+    return this.readItem(itemIndex);
+  }
+  protected override readItem(itemIndex: number): bigint | null {
     return this.validity.itemValid(itemIndex) ? this.items[itemIndex] : null;
   }
   public override setItem(itemIndex: number, value: bigint | null) {

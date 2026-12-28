@@ -59,13 +59,17 @@ export class DuckDBMapVector extends DuckDBVector<DuckDBMapValue> {
     return this.listVector.itemCount;
   }
   public override getItem(itemIndex: number): DuckDBMapValue | null {
+    checkItemIndex(itemIndex, this.itemCount);
+    return this.readItem(itemIndex);
+  }
+  protected override readItem(itemIndex: number): DuckDBMapValue | null {
     const pending = this.pendingEntries[this.itemOffset + itemIndex];
     if (pending) {
       return new DuckDBMapValue(
         pending.map(({ entries }) => ({ key: entries.key, value: entries.value }))
       );
     }
-    if (!this.listVector.isItemValid(itemIndex)) {
+    if (!this.listVector['readItemValid'](itemIndex)) {
       return null;
     }
     const { childVector } = this.listVector;
@@ -74,15 +78,15 @@ export class DuckDBMapVector extends DuckDBVector<DuckDBMapValue> {
     }
     // Read the entries directly: slicing the child for each row is slower.
     // The entry of a row that was never set can point past the child's end.
-    const start = this.listVector.getEntryOffset(itemIndex);
+    const start = this.listVector['readEntryOffset'](itemIndex);
     const end = Math.min(
-      start + this.listVector.getEntryLength(itemIndex),
+      start + this.listVector['readEntryLength'](itemIndex),
       childVector.itemCount
     );
     const entries: DuckDBMapEntry[] = [];
     for (let i = start; i < end; i++) {
-      const key = childVector.getItemValue(i, 0);
-      const value = childVector.getItemValue(i, 1);
+      const key = childVector['readItemValue'](i, 0);
+      const value = childVector['readItemValue'](i, 1);
       entries.push({ key, value });
     }
     return new DuckDBMapValue(entries);

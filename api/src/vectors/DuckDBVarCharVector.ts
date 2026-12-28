@@ -58,6 +58,10 @@ export class DuckDBVarCharVector extends DuckDBVector<string> {
     return this._itemCount;
   }
   public override getItem(itemIndex: number): string | null {
+    checkItemIndex(itemIndex, this.itemCount);
+    return this.readItem(itemIndex);
+  }
+  protected override readItem(itemIndex: number): string | null {
     const cachedItem = this.itemCache[this.itemOffset + itemIndex];
     if (cachedItem !== undefined) {
       return cachedItem;

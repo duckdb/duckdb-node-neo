@@ -49,6 +49,10 @@ export class DuckDBTimeTZVector extends DuckDBVector<DuckDBTimeTZValue> {
     return this.items.length;
   }
   public override getItem(itemIndex: number): DuckDBTimeTZValue | null {
+    checkItemIndex(itemIndex, this.itemCount);
+    return this.readItem(itemIndex);
+  }
+  protected override readItem(itemIndex: number): DuckDBTimeTZValue | null {
     return this.validity.itemValid(itemIndex)
       ? DuckDBTimeTZValue.fromBits(this.items[itemIndex])
       : null;

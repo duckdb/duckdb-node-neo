@@ -8,7 +8,21 @@ export abstract class DuckDBVector<TValue extends DuckDBValue = DuckDBValue> {
   }
   public abstract get type(): DuckDBType;
   public abstract get itemCount(): number;
+  /**
+   * Returns the value of the row at `itemIndex`, or null if the row is NULL.
+   *
+   * Throws a `RangeError` if `itemIndex` is negative, not an integer, or not
+   * less than `itemCount`. For a slice, that is so even if the row exists in
+   * the vector it was cut from.
+   */
   public abstract getItem(itemIndex: number): TValue | null;
+  /**
+   * Returns the same as `getItem`, for an `itemIndex` that is already known to
+   * be one of this vector's rows. The vectors in this package do not check it.
+   */
+  protected readItem(itemIndex: number): TValue | null {
+    return this.getItem(itemIndex);
+  }
   /**
    * Sets the row at `itemIndex`; `flush` writes it to the native vector.
    *
@@ -49,7 +63,7 @@ export abstract class DuckDBVector<TValue extends DuckDBValue = DuckDBValue> {
   public toArray(): (TValue | null)[] {
     const items: (TValue | null)[] = [];
     for (let i = 0; i < this.itemCount; i++) {
-      items.push(this.getItem(i));
+      items.push(this.readItem(i));
     }
     return items;
   }

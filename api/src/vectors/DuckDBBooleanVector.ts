@@ -52,6 +52,10 @@ export class DuckDBBooleanVector extends DuckDBVector<boolean> {
     return this._itemCount;
   }
   public override getItem(itemIndex: number): boolean | null {
+    checkItemIndex(itemIndex, this.itemCount);
+    return this.readItem(itemIndex);
+  }
+  protected override readItem(itemIndex: number): boolean | null {
     return this.validity.itemValid(itemIndex)
       ? getBoolean(this.dataView, itemIndex * duckdb.sizeof_bool)
       : null;

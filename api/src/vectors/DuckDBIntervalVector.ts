@@ -57,6 +57,10 @@ export class DuckDBIntervalVector extends DuckDBVector<DuckDBIntervalValue> {
     return this._itemCount;
   }
   public override getItem(itemIndex: number): DuckDBIntervalValue | null {
+    checkItemIndex(itemIndex, this.itemCount);
+    return this.readItem(itemIndex);
+  }
+  protected override readItem(itemIndex: number): DuckDBIntervalValue | null {
     if (!this.validity.itemValid(itemIndex)) {
       return null;
     }

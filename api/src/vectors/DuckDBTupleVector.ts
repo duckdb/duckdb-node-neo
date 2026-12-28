@@ -69,21 +69,32 @@ export class DuckDBTupleVector extends DuckDBVector<DuckDBTupleValue> {
     return this._itemCount;
   }
   public override getItem(itemIndex: number): DuckDBTupleValue | null {
+    checkItemIndex(itemIndex, this.itemCount);
+    return this.readItem(itemIndex);
+  }
+  protected override readItem(itemIndex: number): DuckDBTupleValue | null {
     if (!this.validity.itemValid(itemIndex)) {
       return null;
     }
     return new DuckDBTupleValue(
-      this.entryVectors.map((entryVector) => entryVector.getItem(itemIndex))
+      this.entryVectors.map((entryVector) => entryVector['readItem'](itemIndex))
     );
   }
+  /**
+   * Returns the value of one entry of the row at `itemIndex`, or null if the
+   * row or the entry is NULL.
+   *
+   * Throws a `RangeError` if there is no row at `itemIndex`.
+   */
   public getItemValue(
     itemIndex: number,
     entryIndex: number
   ): DuckDBValue | null {
+    checkItemIndex(itemIndex, this.itemCount);
     if (!this.validity.itemValid(itemIndex)) {
       return null;
     }
-    return this.entryVectors[entryIndex].getItem(itemIndex);
+    return this.entryVectors[entryIndex]['readItem'](itemIndex);
   }
   public override setItem(itemIndex: number, value: DuckDBTupleValue | null) {
     checkItemIndex(itemIndex, this.itemCount);

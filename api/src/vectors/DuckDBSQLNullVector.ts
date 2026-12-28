@@ -32,7 +32,11 @@ export class DuckDBSQLNullVector extends DuckDBVector<null> {
   public override get itemCount(): number {
     return this._itemCount;
   }
-  public override getItem(_itemIndex: number): null {
+  public override getItem(itemIndex: number): null {
+    checkItemIndex(itemIndex, this.itemCount);
+    return this.readItem(itemIndex);
+  }
+  protected override readItem(_itemIndex: number): null {
     return null;
   }
   public override setItem(itemIndex: number, value: null) {

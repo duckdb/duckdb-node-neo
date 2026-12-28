@@ -46,14 +46,18 @@ export class DuckDBUnionVector extends DuckDBVector<DuckDBUnionValue> {
     return this.structVector.itemCount;
   }
   public override getItem(itemIndex: number): DuckDBUnionValue | null {
-    const tagValue = this.structVector.getItemValue(itemIndex, 0);
+    checkItemIndex(itemIndex, this.itemCount);
+    return this.readItem(itemIndex);
+  }
+  protected override readItem(itemIndex: number): DuckDBUnionValue | null {
+    const tagValue = this.structVector['readItemValue'](itemIndex, 0);
     if (tagValue == null) {
       return null;
     }
     const memberIndex = Number(tagValue);
     const tag = this.unionType.memberTags[memberIndex];
     const entryIndex = memberIndex + 1;
-    const value = this.structVector.getItemValue(itemIndex, entryIndex);
+    const value = this.structVector['readItemValue'](itemIndex, entryIndex);
     return new DuckDBUnionValue(tag, value);
   }
   public override setItem(itemIndex: number, value: DuckDBUnionValue | null) {

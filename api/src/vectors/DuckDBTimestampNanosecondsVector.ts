@@ -51,6 +51,12 @@ export class DuckDBTimestampNanosecondsVector extends DuckDBVector<DuckDBTimesta
   public override getItem(
     itemIndex: number
   ): DuckDBTimestampNanosecondsValue | null {
+    checkItemIndex(itemIndex, this.itemCount);
+    return this.readItem(itemIndex);
+  }
+  protected override readItem(
+    itemIndex: number
+  ): DuckDBTimestampNanosecondsValue | null {
     return this.validity.itemValid(itemIndex)
       ? new DuckDBTimestampNanosecondsValue(this.items[itemIndex])
       : null;

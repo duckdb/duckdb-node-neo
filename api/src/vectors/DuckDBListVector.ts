@@ -99,8 +99,11 @@ export class DuckDBListVector extends DuckDBVector<DuckDBListValue> {
    * Flushing the LIST, through this vector, its parent or another slice, can
    * move the elements. Get a new item vector after that: flushing an old one
    * can overwrite other rows' elements.
+   *
+   * Throws a `RangeError` if there is no row at `itemIndex`.
    */
   public getItemVector(itemIndex: number): DuckDBVector | null {
+    checkItemIndex(itemIndex, this.itemCount);
     if (this.parentList) {
       return this.parentList.getItemVector(this.itemOffset + itemIndex);
     }
@@ -116,17 +119,33 @@ export class DuckDBListVector extends DuckDBVector<DuckDBListValue> {
    * Returns the offset into `childVector` where this row's elements begin.
    * Combined with `childVector`, this allows callers to index directly into
    * the flat backing storage without allocating a per-row sliced vector.
+   *
+   * Throws a `RangeError` if there is no row at `itemIndex`.
    */
   public getEntryOffset(itemIndex: number): number {
+    checkItemIndex(itemIndex, this.itemCount);
+    return this.readEntryOffset(itemIndex);
+  }
+  /** `getEntryOffset` for an `itemIndex` that is already checked. */
+  private readEntryOffset(itemIndex: number): number {
     if (this.parentList) {
-      return this.parentList.getEntryOffset(this.itemOffset + itemIndex);
+      return this.parentList.readEntryOffset(this.itemOffset + itemIndex);
     }
     return Number(this.entryData[itemIndex * 2]);
   }
-  /** Returns the number of elements this row contributes to `childVector`. */
+  /**
+   * Returns the number of elements this row contributes to `childVector`.
+   *
+   * Throws a `RangeError` if there is no row at `itemIndex`.
+   */
   public getEntryLength(itemIndex: number): number {
+    checkItemIndex(itemIndex, this.itemCount);
+    return this.readEntryLength(itemIndex);
+  }
+  /** `getEntryLength` for an `itemIndex` that is already checked. */
+  private readEntryLength(itemIndex: number): number {
     if (this.parentList) {
-      return this.parentList.getEntryLength(this.itemOffset + itemIndex);
+      return this.parentList.readEntryLength(this.itemOffset + itemIndex);
     }
     return Number(this.entryData[itemIndex * 2 + 1]);
   }
@@ -148,13 +167,24 @@ export class DuckDBListVector extends DuckDBVector<DuckDBListValue> {
    * `setItem` changes this at once, but the offset, length and `childVector`
    * only on a flush. Until then, those of a row that was NULL or never set
    * can be garbage, and point past the end of `childVector`.
+   *
+   * Throws a `RangeError` if there is no row at `itemIndex`.
    */
   public isItemValid(itemIndex: number): boolean {
+    checkItemIndex(itemIndex, this.itemCount);
+    return this.readItemValid(itemIndex);
+  }
+  /** `isItemValid` for an `itemIndex` that is already checked. */
+  private readItemValid(itemIndex: number): boolean {
     return this.validity.itemValid(itemIndex);
   }
   public override getItem(itemIndex: number): DuckDBListValue | null {
+    checkItemIndex(itemIndex, this.itemCount);
+    return this.readItem(itemIndex);
+  }
+  protected override readItem(itemIndex: number): DuckDBListValue | null {
     if (this.parentList) {
-      return this.parentList.getItem(this.itemOffset + itemIndex);
+      return this.parentList.readItem(this.itemOffset + itemIndex);
     }
     const cachedItem = this.itemCache[itemIndex];
     if (cachedItem !== undefined) {
@@ -166,14 +196,14 @@ export class DuckDBListVector extends DuckDBVector<DuckDBListValue> {
     // Read the elements directly: slicing the child for each row is slower.
     // The entry of a row that was never set can point past the child's end.
     const { childData } = this;
-    const start = this.getEntryOffset(itemIndex);
+    const start = this.readEntryOffset(itemIndex);
     const end = Math.min(
-      start + this.getEntryLength(itemIndex),
+      start + this.readEntryLength(itemIndex),
       childData.itemCount
     );
     const items: DuckDBValue[] = [];
     for (let i = start; i < end; i++) {
-      items.push(childData.getItem(i));
+      items.push(childData['readItem'](i));
     }
     const item = new DuckDBListValue(items);
     this.itemCache[itemIndex] = item;
@@ -199,7 +229,7 @@ export class DuckDBListVector extends DuckDBVector<DuckDBListValue> {
         const entryDataStartIndex = itemIndex * 2;
         // ensure the cache is populated for all items; this reads the item's
         // current offset, so it must come before that offset is overwritten
-        const item = this.getItem(itemIndex);
+        const item = this.readItem(itemIndex);
         this.entryData[entryDataStartIndex] = BigInt(totalLength);
         if (item) {
           this.entryData[entryDataStartIndex + 1] = BigInt(item.items.length);
@@ -227,7 +257,7 @@ export class DuckDBListVector extends DuckDBVector<DuckDBListValue> {
       // set all childData items
       let childItemAbsoluteIndex = 0;
       for (let listIndex = 0; listIndex < this._itemCount; listIndex++) {
-        const list = this.getItem(listIndex);
+        const list = this.readItem(listIndex);
         if (list) {
           for (
             let childItemRelativeIndex = 0;

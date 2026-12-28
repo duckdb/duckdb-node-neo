@@ -61,6 +61,10 @@ export class DuckDBBitVector extends DuckDBVector<DuckDBBitValue> {
     return this._itemCount;
   }
   public override getItem(itemIndex: number): DuckDBBitValue | null {
+    checkItemIndex(itemIndex, this.itemCount);
+    return this.readItem(itemIndex);
+  }
+  protected override readItem(itemIndex: number): DuckDBBitValue | null {
     const cachedItem = this.itemCache[this.itemOffset + itemIndex];
     if (cachedItem !== undefined) {
       return cachedItem;
