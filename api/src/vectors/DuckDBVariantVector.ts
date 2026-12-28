@@ -288,7 +288,10 @@ export class DuckDBVariantVector extends DuckDBVector<DuckDBVariantValue> {
     return this.valuesList.getEntryLength(itemIndex) > 0;
   }
 
-  public override slice(offset: number, length: number): DuckDBVariantVector {
+  protected override sliceRows(
+    offset: number,
+    length: number
+  ): DuckDBVariantVector {
     return new DuckDBVariantVector(
       this,
       this.structVec.slice(offset, length),

@@ -92,7 +92,10 @@ export class DuckDBDecimal64Vector extends DuckDBVector<DuckDBDecimalValue> {
     );
     this.validity.flush(this.vector);
   }
-  public override slice(offset: number, length: number): DuckDBDecimal64Vector {
+  protected override sliceRows(
+    offset: number,
+    length: number
+  ): DuckDBDecimal64Vector {
     return new DuckDBDecimal64Vector(
       this.decimalType,
       new DataView(

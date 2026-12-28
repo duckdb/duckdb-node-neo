@@ -77,7 +77,10 @@ export class DuckDBTimestampVector extends DuckDBVector<DuckDBTimestampValue> {
     );
     this.validity.flush(this.vector);
   }
-  public override slice(offset: number, length: number): DuckDBTimestampVector {
+  protected override sliceRows(
+    offset: number,
+    length: number
+  ): DuckDBTimestampVector {
     return new DuckDBTimestampVector(
       this.items.subarray(offset, offset + length),
       this.validity.slice(offset, length),

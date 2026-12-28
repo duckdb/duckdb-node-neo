@@ -80,7 +80,10 @@ export class DuckDBUnionVector extends DuckDBVector<DuckDBUnionValue> {
   public override flush() {
     this.structVector.flush();
   }
-  public override slice(offset: number, length: number): DuckDBUnionVector {
+  protected override sliceRows(
+    offset: number,
+    length: number
+  ): DuckDBUnionVector {
     return new DuckDBUnionVector(
       this.unionType,
       this.structVector.slice(offset, length)

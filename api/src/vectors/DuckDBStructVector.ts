@@ -156,7 +156,10 @@ export class DuckDBStructVector extends DuckDBVector<DuckDBStructValue> {
     }
     this.validity.flush(this.vector);
   }
-  public override slice(offset: number, length: number): DuckDBStructVector {
+  protected override sliceRows(
+    offset: number,
+    length: number
+  ): DuckDBStructVector {
     return new DuckDBStructVector(
       this,
       this.structType,

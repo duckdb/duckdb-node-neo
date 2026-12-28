@@ -68,7 +68,10 @@ export class DuckDBEnum32Vector extends DuckDBVector<string> {
     );
     this.validity.flush(this.vector);
   }
-  public override slice(offset: number, length: number): DuckDBEnum32Vector {
+  protected override sliceRows(
+    offset: number,
+    length: number
+  ): DuckDBEnum32Vector {
     return new DuckDBEnum32Vector(
       this.enumType,
       this.items.subarray(offset, offset + length),

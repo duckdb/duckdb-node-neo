@@ -120,7 +120,10 @@ export class DuckDBBlobVector extends DuckDBVector<DuckDBBlobValue> {
     }
     this.validity.flush(this.vector);
   }
-  public override slice(offset: number, length: number): DuckDBBlobVector {
+  protected override sliceRows(
+    offset: number,
+    length: number
+  ): DuckDBBlobVector {
     return new DuckDBBlobVector(
       new DataView(
         this.dataView.buffer,

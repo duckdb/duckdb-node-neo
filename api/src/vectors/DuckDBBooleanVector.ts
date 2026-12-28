@@ -73,7 +73,10 @@ export class DuckDBBooleanVector extends DuckDBVector<boolean> {
     );
     this.validity.flush(this.vector);
   }
-  public override slice(offset: number, length: number): DuckDBBooleanVector {
+  protected override sliceRows(
+    offset: number,
+    length: number
+  ): DuckDBBooleanVector {
     return new DuckDBBooleanVector(
       new DataView(
         this.dataView.buffer,
