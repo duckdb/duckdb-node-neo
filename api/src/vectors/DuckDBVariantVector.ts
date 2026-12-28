@@ -114,6 +114,7 @@ const VARIANT_PHYSICAL_TYPE = STRUCT({
 });
 
 export class DuckDBVariantVector extends DuckDBVector<DuckDBVariantValue> {
+  private readonly parent: DuckDBVariantVector | null;
   private readonly structVec: DuckDBStructVector;
   private readonly keysList: DuckDBListVector;
   private readonly childrenList: DuckDBListVector;
@@ -130,11 +131,13 @@ export class DuckDBVariantVector extends DuckDBVector<DuckDBVariantValue> {
   private readonly cacheOffset: number;
 
   private constructor(
+    parent: DuckDBVariantVector | null,
     structVec: DuckDBStructVector,
     itemCache: (DuckDBVariantValue | null | undefined)[] = [],
     cacheOffset = 0
   ) {
     super();
+    this.parent = parent;
     this.structVec = structVec;
     this.itemCache = itemCache;
     this.cacheOffset = cacheOffset;
@@ -153,7 +156,7 @@ export class DuckDBVariantVector extends DuckDBVector<DuckDBVariantValue> {
       vector,
       itemCount
     );
-    return new DuckDBVariantVector(structVec);
+    return new DuckDBVariantVector(null, structVec);
   }
 
   public override get type(): DuckDBVariantType {
@@ -244,17 +247,23 @@ export class DuckDBVariantVector extends DuckDBVector<DuckDBVariantValue> {
   }
 
   /**
-   * Writes the values set with `setItem` to the native vector.
+   * Writes the values set with `setItem` to the native vector. Flushing a
+   * slice flushes the whole vector, including rows set through its parent or
+   * another slice, because the rows' keys, children and values share lists.
    *
    * A non-NULL row that was not set and whose layout is malformed — as in a
    * fresh output vector, whose memory is uninitialized — is written as NULL.
    * Rows read from a result are well-formed, so they are kept.
    */
   public override flush(): void {
+    if (this.parent) {
+      this.parent.flush();
+      return;
+    }
     const itemCount = this.itemCount;
     for (let itemIndex = 0; itemIndex < itemCount; itemIndex++) {
       if (
-        this.itemCache[this.cacheOffset + itemIndex] === undefined &&
+        this.itemCache[itemIndex] === undefined &&
         this.structVec.isItemValid(itemIndex) &&
         !this.isRowWellFormed(itemIndex)
       ) {
@@ -281,6 +290,7 @@ export class DuckDBVariantVector extends DuckDBVector<DuckDBVariantValue> {
 
   public override slice(offset: number, length: number): DuckDBVariantVector {
     return new DuckDBVariantVector(
+      this,
       this.structVec.slice(offset, length),
       this.itemCache,
       this.cacheOffset + offset

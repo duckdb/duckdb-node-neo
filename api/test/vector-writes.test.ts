@@ -1,3 +1,4 @@
+import duckdb from '@duckdb/node-bindings';
 import { expect, test } from 'vitest';
 import {
   BIGNUM,
@@ -9,6 +10,7 @@ import {
   DuckDBGeometryValue,
   DuckDBType,
   DuckDBValue,
+  DuckDBVector,
   ARRAY,
   BIGINT,
   GEOMETRY,
@@ -17,6 +19,7 @@ import {
   STRUCT,
   UNION,
   VARCHAR,
+  VARIANT,
   arrayValue,
   bitValue,
   blobValue,
@@ -577,6 +580,82 @@ test('flushing a STRUCT with a VARIANT entry keeps the other rows', async () => 
       for (const v of [shortVariant, longVariant]) {
         await assertFlushKeepsOtherRows(connection, sql, structValue({ v, n: 2 }));
       }
+    }
+  });
+});
+
+test('flushing a VARIANT slice stores the rows written through other slices', async () => {
+  await withConnection(async (connection) => {
+    // The written row is replaced, whether or not it was NULL.
+    for (const row2 of ['[30, 31]::VARIANT', 'NULL::VARIANT']) {
+      const sql = `
+        select v from (values
+          (0, [10, 11]::VARIANT),
+          (1, 'a string longer than twelve bytes'::VARIANT),
+          (2, ${row2}),
+          (3, {'a': 40}::VARIANT)
+        ) t(i, v) order by i`;
+      for (const written of [shortVariant, longVariant, null]) {
+        const expected = (await queryRows(connection, sql)).map(([v]) => v);
+        expected[2] = written;
+        const flushers: [string, (parent: DuckDBVector) => DuckDBVector][] = [
+          ['slice before', (parent) => parent.slice(0, 1)],
+          ['slice after', (parent) => parent.slice(3, 1)],
+          ['slice of a slice', (parent) => parent.slice(0, 2).slice(1, 1)],
+          ['empty slice', (parent) => parent.slice(0, 0)],
+        ];
+        for (const [name, flusher] of flushers) {
+          const chunk = (await connection.run(sql)).getChunk(0);
+          const parent = chunk.getColumnVector(0);
+          parent.slice(2, 1).setItem(0, written);
+          flusher(parent).flush();
+          const message = `${row2} replaced by ${written}, flushed by ${name}`;
+          expect(parent.toArray(), message).toEqual(expected);
+          await storeChunk(connection, VARIANT, chunk);
+          expect(
+            (await queryRows(connection, 'select v from t')).map(([v]) => v),
+            message
+          ).toEqual(expected);
+        }
+      }
+    }
+  });
+});
+
+test('flushing a slice of a new VARIANT vector stores the unset rows as NULL', async () => {
+  await withConnection(async (connection) => {
+    const structWithVariant = STRUCT({ v: VARIANT });
+    for (const type of [VARIANT, structWithVariant]) {
+      const chunk = DuckDBDataChunk.create([type], 5);
+      // A new vector's memory is uninitialized. Give each row the same list
+      // entries, which reach past the end of the empty lists.
+      const column = duckdb.data_chunk_get_vector(chunk.chunk, 0);
+      const variant =
+        type === VARIANT ? column : duckdb.struct_vector_get_child(column, 0);
+      const entries = new BigUint64Array(5 * 2).fill(1n);
+      for (let listIndex = 0; listIndex < 3; listIndex++) {
+        duckdb.copy_data_to_vector(
+          duckdb.struct_vector_get_child(variant, listIndex),
+          0,
+          entries.buffer,
+          0,
+          entries.byteLength
+        );
+      }
+
+      const wrap = (v: DuckDBValue) =>
+        type === VARIANT ? v : structValue({ v });
+      const vector = chunk.getColumnVector(0);
+      const slice = vector.slice(1, 2);
+      slice.setItem(0, wrap(shortVariant));
+      slice.flush();
+      const expected = [null, shortVariant, null, null, null].map(wrap);
+      expect(vector.toArray()).toEqual(expected);
+      expect(slice.toArray()).toEqual(expected.slice(1, 3));
+      await storeChunk(connection, type, chunk);
+      expect(
+        (await queryRows(connection, 'select v from t')).map(([v]) => v)
+      ).toEqual(expected);
     }
   });
 });
