@@ -12,6 +12,7 @@ import {
   structValue,
 } from '../values';
 import { DuckDBVector } from './DuckDBVector';
+import { checkItemIndex } from './checkItemIndex';
 import { DuckDBListVector } from './DuckDBListVector';
 import { DuckDBStructVector } from './DuckDBStructVector';
 
@@ -87,6 +88,7 @@ export class DuckDBMapVector extends DuckDBVector<DuckDBMapValue> {
     return new DuckDBMapValue(entries);
   }
   public override setItem(itemIndex: number, value: DuckDBMapValue | null) {
+    checkItemIndex(itemIndex, this.itemCount);
     const entries = value?.entries.map((entry) =>
       structValue({ key: entry.key, value: entry.value })
     );

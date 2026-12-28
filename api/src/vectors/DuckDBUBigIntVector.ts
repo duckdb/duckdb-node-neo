@@ -3,6 +3,7 @@ import {
   DuckDBUBigIntType,
 } from '../DuckDBType';
 import { DuckDBVector } from './DuckDBVector';
+import { checkItemIndex } from './checkItemIndex';
 import { DuckDBValidity } from './DuckDBValidity';
 import {
   vectorData,
@@ -48,6 +49,7 @@ export class DuckDBUBigIntVector extends DuckDBVector<bigint> {
     return this.validity.itemValid(itemIndex) ? this.items[itemIndex] : null;
   }
   public override setItem(itemIndex: number, value: bigint | null) {
+    checkItemIndex(itemIndex, this.itemCount);
     if (value != null) {
       // Checked inline for bulk-write throughput; see dataAccessors.ts.
       if (BigInt.asUintN(64, value) !== value) {

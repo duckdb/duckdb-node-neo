@@ -6,6 +6,7 @@ import {
   DuckDBUUIDValue,
 } from '../values';
 import { DuckDBVector } from './DuckDBVector';
+import { checkItemIndex } from './checkItemIndex';
 import { DuckDBValidity } from './DuckDBValidity';
 import {
   getInt128,
@@ -61,6 +62,7 @@ export class DuckDBUUIDVector extends DuckDBVector<DuckDBUUIDValue> {
       : null;
   }
   public override setItem(itemIndex: number, value: DuckDBUUIDValue | null) {
+    checkItemIndex(itemIndex, this.itemCount);
     if (value != null) {
       setInt128(this.dataView, itemIndex * 16, value.hugeint);
       this.validity.setItemValid(itemIndex, true);

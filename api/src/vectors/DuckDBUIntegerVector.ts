@@ -3,6 +3,7 @@ import {
   DuckDBUIntegerType,
 } from '../DuckDBType';
 import { DuckDBVector } from './DuckDBVector';
+import { checkItemIndex } from './checkItemIndex';
 import { DuckDBValidity } from './DuckDBValidity';
 import {
   vectorData,
@@ -45,6 +46,7 @@ export class DuckDBUIntegerVector extends DuckDBVector<number> {
     return this.validity.itemValid(itemIndex) ? this.items[itemIndex] : null;
   }
   public override setItem(itemIndex: number, value: number | null) {
+    checkItemIndex(itemIndex, this.itemCount);
     if (value != null) {
       // Checked inline for bulk-write throughput; see dataAccessors.ts.
       if (!Number.isInteger(value)) {

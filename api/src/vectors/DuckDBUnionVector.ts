@@ -9,6 +9,7 @@ import {
   DuckDBUnionValue,
 } from '../values';
 import { DuckDBVector } from './DuckDBVector';
+import { checkItemIndex } from './checkItemIndex';
 import { DuckDBStructVector } from './DuckDBStructVector';
 
 // UNION = STRUCT with first entry named "tag"
@@ -56,6 +57,7 @@ export class DuckDBUnionVector extends DuckDBVector<DuckDBUnionValue> {
     return new DuckDBUnionValue(tag, value);
   }
   public override setItem(itemIndex: number, value: DuckDBUnionValue | null) {
+    checkItemIndex(itemIndex, this.itemCount);
     if (value != null) {
       const memberIndex = this.unionType.memberIndexForTag(value.tag);
       // Checked before anything is written, so the row keeps its old value.

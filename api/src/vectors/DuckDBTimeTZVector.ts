@@ -6,6 +6,7 @@ import {
   DuckDBTimeTZValue,
 } from '../values';
 import { DuckDBVector } from './DuckDBVector';
+import { checkItemIndex } from './checkItemIndex';
 import { DuckDBValidity } from './DuckDBValidity';
 import {
   vectorData,
@@ -53,6 +54,7 @@ export class DuckDBTimeTZVector extends DuckDBVector<DuckDBTimeTZValue> {
       : null;
   }
   public override setItem(itemIndex: number, value: DuckDBTimeTZValue | null) {
+    checkItemIndex(itemIndex, this.itemCount);
     if (value != null) {
       // Checked inline for bulk-write throughput; see dataAccessors.ts.
       if (BigInt.asUintN(64, value.bits) !== value.bits) {

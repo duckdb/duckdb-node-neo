@@ -6,6 +6,7 @@ import {
   DuckDBDateValue,
 } from '../values';
 import { DuckDBVector } from './DuckDBVector';
+import { checkItemIndex } from './checkItemIndex';
 import { DuckDBValidity } from './DuckDBValidity';
 import {
   vectorData,
@@ -50,6 +51,7 @@ export class DuckDBDateVector extends DuckDBVector<DuckDBDateValue> {
       : null;
   }
   public override setItem(itemIndex: number, value: DuckDBDateValue | null) {
+    checkItemIndex(itemIndex, this.itemCount);
     if (value != null) {
       // Checked inline for bulk-write throughput; see dataAccessors.ts.
       if (!Number.isInteger(value.days)) {

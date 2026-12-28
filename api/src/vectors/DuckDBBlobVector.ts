@@ -6,6 +6,7 @@ import {
   DuckDBBlobValue,
 } from '../values';
 import { DuckDBVector } from './DuckDBVector';
+import { checkItemIndex } from './checkItemIndex';
 import { DuckDBValidity } from './DuckDBValidity';
 import {
   getBuffer,
@@ -100,6 +101,7 @@ export class DuckDBBlobVector extends DuckDBVector<DuckDBBlobValue> {
       : null;
   }
   public override setItem(itemIndex: number, value: DuckDBBlobValue | null) {
+    checkItemIndex(itemIndex, this.itemCount);
     this.itemCache[this.itemOffset + itemIndex] = value;
     this.validity.setItemValid(itemIndex, value != null);
     this.itemCacheDirty[this.itemOffset + itemIndex] = true;

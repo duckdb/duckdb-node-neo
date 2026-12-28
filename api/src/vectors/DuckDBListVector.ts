@@ -7,6 +7,7 @@ import {
   DuckDBValue,
 } from '../values';
 import { DuckDBVector } from './DuckDBVector';
+import { checkItemIndex } from './checkItemIndex';
 import { DuckDBValidity } from './DuckDBValidity';
 import {
   vectorData,
@@ -179,6 +180,7 @@ export class DuckDBListVector extends DuckDBVector<DuckDBListValue> {
     return item;
   }
   public setItem(itemIndex: number, value: DuckDBListValue | null) {
+    checkItemIndex(itemIndex, this.itemCount);
     if (this.parentList) {
       this.parentList.setItem(this.itemOffset + itemIndex, value);
     } else {

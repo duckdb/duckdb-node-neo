@@ -9,6 +9,13 @@ export abstract class DuckDBVector<TValue extends DuckDBValue = DuckDBValue> {
   public abstract get type(): DuckDBType;
   public abstract get itemCount(): number;
   public abstract getItem(itemIndex: number): TValue | null;
+  /**
+   * Sets the row at `itemIndex`; `flush` writes it to the native vector.
+   *
+   * Throws a `RangeError`, and changes nothing, if `itemIndex` is negative,
+   * not an integer, or not less than `itemCount`. For a slice, that is so even
+   * if the row exists in the vector it was cut from.
+   */
   public abstract setItem(itemIndex: number, value: TValue | null): void;
   public abstract flush(): void;
   /**

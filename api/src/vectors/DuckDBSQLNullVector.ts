@@ -1,6 +1,7 @@
 import duckdb from '@duckdb/node-bindings';
 import { DuckDBSQLNullType } from '../DuckDBType';
 import { DuckDBVector } from './DuckDBVector';
+import { checkItemIndex } from './checkItemIndex';
 import { DuckDBValidity } from './DuckDBValidity';
 
 /** A vector of the SQLNULL type, whose items are all null. */
@@ -35,6 +36,7 @@ export class DuckDBSQLNullVector extends DuckDBVector<null> {
     return null;
   }
   public override setItem(itemIndex: number, value: null) {
+    checkItemIndex(itemIndex, this.itemCount);
     if (value !== null) {
       throw new Error(`Cannot set a non-null value in a SQLNULL vector`);
     }

@@ -3,6 +3,7 @@ import {
   DuckDBEnumType,
 } from '../DuckDBType';
 import { DuckDBVector } from './DuckDBVector';
+import { checkItemIndex } from './checkItemIndex';
 import { DuckDBValidity } from './DuckDBValidity';
 import {
   vectorData,
@@ -51,6 +52,7 @@ export class DuckDBEnum16Vector extends DuckDBVector<string> {
       : null;
   }
   public override setItem(itemIndex: number, value: string | null) {
+    checkItemIndex(itemIndex, this.itemCount);
     if (value != null) {
       this.items[itemIndex] = this.enumType.indexForValue(value);
       this.validity.setItemValid(itemIndex, true);
