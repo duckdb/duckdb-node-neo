@@ -232,7 +232,10 @@ export class DuckDBListVector extends DuckDBVector<DuckDBListValue> {
       this.validity.flush(this.vector);
     }
   }
-  public override slice(offset: number, length: number): DuckDBListVector {
+  protected override sliceRows(
+    offset: number,
+    length: number
+  ): DuckDBListVector {
     const entryDataStartIndex = offset * 2;
     return new DuckDBListVector(
       this,

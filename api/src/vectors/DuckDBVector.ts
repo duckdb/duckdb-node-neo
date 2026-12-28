@@ -11,7 +11,34 @@ export abstract class DuckDBVector<TValue extends DuckDBValue = DuckDBValue> {
   public abstract getItem(itemIndex: number): TValue | null;
   public abstract setItem(itemIndex: number, value: TValue | null): void;
   public abstract flush(): void;
-  public abstract slice(offset: number, length: number): DuckDBVector<TValue>;
+  /**
+   * Returns a vector of the `length` rows starting at `offset`. It shares this
+   * vector's data, so a write through either is visible to both.
+   *
+   * A slice that runs past the end is shortened to the rows that exist, so it
+   * can have fewer than `length` rows, or none. Throws a `RangeError` if
+   * `offset` or `length` is negative or not an integer.
+   */
+  public slice(offset: number, length: number): this {
+    if (!Number.isInteger(offset) || offset < 0) {
+      throw new RangeError(
+        `slice offset must be a non-negative integer: ${offset}`
+      );
+    }
+    if (!Number.isInteger(length) || length < 0) {
+      throw new RangeError(
+        `slice length must be a non-negative integer: ${length}`
+      );
+    }
+    const { itemCount } = this;
+    const start = Math.min(offset, itemCount);
+    return this.sliceRows(start, Math.min(length, itemCount - start)) as this;
+  }
+  /** Implements `slice`, which ensures that all of the rows exist. */
+  protected abstract sliceRows(
+    offset: number,
+    length: number
+  ): DuckDBVector<TValue>;
   public toArray(): (TValue | null)[] {
     const items: (TValue | null)[] = [];
     for (let i = 0; i < this.itemCount; i++) {

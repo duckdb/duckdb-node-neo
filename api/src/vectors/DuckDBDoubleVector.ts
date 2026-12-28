@@ -62,7 +62,10 @@ export class DuckDBDoubleVector extends DuckDBVector<number> {
     );
     this.validity.flush(this.vector);
   }
-  public override slice(offset: number, length: number): DuckDBDoubleVector {
+  protected override sliceRows(
+    offset: number,
+    length: number
+  ): DuckDBDoubleVector {
     return new DuckDBDoubleVector(
       this.items.subarray(offset, offset + length),
       this.validity.slice(offset, length),

@@ -128,7 +128,10 @@ export class DuckDBTupleVector extends DuckDBVector<DuckDBTupleValue> {
     }
     this.validity.flush(this.vector);
   }
-  public override slice(offset: number, length: number): DuckDBTupleVector {
+  protected override sliceRows(
+    offset: number,
+    length: number
+  ): DuckDBTupleVector {
     return new DuckDBTupleVector(
       this,
       this.tupleType,

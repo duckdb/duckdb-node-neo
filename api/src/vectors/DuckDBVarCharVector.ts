@@ -93,7 +93,10 @@ export class DuckDBVarCharVector extends DuckDBVector<string> {
     }
     this.validity.flush(this.vector);
   }
-  public override slice(offset: number, length: number): DuckDBVarCharVector {
+  protected override sliceRows(
+    offset: number,
+    length: number
+  ): DuckDBVarCharVector {
     return new DuckDBVarCharVector(
       new DataView(
         this.dataView.buffer,

@@ -91,7 +91,10 @@ export class DuckDBMapVector extends DuckDBVector<DuckDBMapValue> {
     this.listVector.flush();
     this.pendingEntries.length = 0;
   }
-  public override slice(offset: number, length: number): DuckDBMapVector {
+  protected override sliceRows(
+    offset: number,
+    length: number
+  ): DuckDBMapVector {
     return new DuckDBMapVector(
       this.mapType,
       this.listVector.slice(offset, length),

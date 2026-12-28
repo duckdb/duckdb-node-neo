@@ -78,7 +78,10 @@ export class DuckDBUHugeIntVector extends DuckDBVector<bigint> {
     );
     this.validity.flush(this.vector);
   }
-  public override slice(offset: number, length: number): DuckDBUHugeIntVector {
+  protected override sliceRows(
+    offset: number,
+    length: number
+  ): DuckDBUHugeIntVector {
     return new DuckDBUHugeIntVector(
       new DataView(
         this.dataView.buffer,

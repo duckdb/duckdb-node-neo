@@ -4,6 +4,7 @@ import {
   BIGNUM,
   BIT,
   BLOB,
+  BOOLEAN,
   DuckDBBlobVector,
   DuckDBDataChunk,
   DuckDBConnection,
@@ -923,4 +924,132 @@ test('a MAP reads the stored values again after a slice flushes', () => {
     mapValue([]),
     null,
   ]);
+});
+
+// Slice bounds. An SQL expression for every vector class, for `i` in 1..5.
+const everyType: [string, string][] = [
+  ...fixedWidthTypes,
+  ...[...ownRowsTypes, ...wholeVectorTypes].map(
+    ([type, a, b]): [string, string] => [
+      type,
+      `case when i % 2 = 0 then (${a})::${type} else (${b})::${type} end`,
+    ]
+  ),
+  ['BIT', "repeat('01', i::INTEGER)::BIT"],
+  ['BIGNUM', 'i::BIGNUM'],
+  ['GEOMETRY', "('POINT(' || i || ' 2)')::GEOMETRY"],
+  ['MAP', "map([i], ['x'])"],
+  ['VARIANT', 'i::VARIANT'],
+  ['SQLNULL', 'null'],
+];
+
+test('a slice of any type stops at the end of what it was cut from', async () => {
+  await withConnection(async (connection) => {
+    for (const [name, expression] of everyType) {
+      const result = await connection.run(
+        `select ${expression} as v from range(1, 6) t(i)`
+      );
+      const vector = result.getChunk(0).getColumnVector(0);
+      const items = vector.toArray();
+      expect(items.length, name).toBe(5);
+      for (const [slice, start, end] of [
+        [vector.slice(3, 5), 3, 5],
+        [vector.slice(0, 100), 0, 5],
+        [vector.slice(5, 2), 5, 5],
+        [vector.slice(20, 2), 5, 5],
+        // Rows 3 and 4 exist, but are outside the inner slice.
+        [vector.slice(0, 3).slice(1, 4), 1, 3],
+        [vector.slice(0, 3).slice(4, 1), 3, 3],
+      ] as const) {
+        const label = `${name}, rows ${start} to ${end}`;
+        expect(slice.constructor, label).toBe(vector.constructor);
+        expect(slice.itemCount, label).toBe(end - start);
+        expect(slice.toArray(), label).toEqual(items.slice(start, end));
+      }
+    }
+  });
+});
+
+test('a slice of any type rejects a negative or fractional range', async () => {
+  await withConnection(async (connection) => {
+    for (const [name, expression] of everyType) {
+      const result = await connection.run(
+        `select ${expression} as v from range(1, 6) t(i)`
+      );
+      const vector = result.getChunk(0).getColumnVector(0);
+      // Row -1 of the second is row 1 of the whole vector.
+      for (const target of [vector, vector.slice(2, 3)]) {
+        for (const invalid of [-1, 1.5, NaN, Infinity]) {
+          expect(() => target.slice(invalid, 1), name).toThrowError(
+            new RangeError(
+              `slice offset must be a non-negative integer: ${invalid}`
+            )
+          );
+          expect(() => target.slice(1, invalid), name).toThrowError(
+            new RangeError(
+              `slice length must be a non-negative integer: ${invalid}`
+            )
+          );
+        }
+      }
+    }
+  });
+});
+
+test('flushing a slice that runs past the end stores only its rows', async () => {
+  await withConnection(async (connection) => {
+    for (const [type, a, b] of ownRowsTypes) {
+      const chunk = (
+        await connection.run(`
+          select case when i % 2 = 0 then (${a})::${type} end as v
+          from range(5) t(i)`)
+      ).getChunk(0);
+      const vector = chunk.getColumnVector(0);
+      const before = vector.toArray();
+      const [[value]] = await queryRows(connection, `select (${b})::${type}`);
+      // Swap NULLs and values in every row, but flush only rows 1 and 2.
+      const after = before.map((item) => (item === null ? value : null));
+      after.forEach((item, i) => vector.setItem(i, item));
+      vector.slice(0, 3).slice(1, 4).flush();
+
+      await storeChunk(connection, vector.type, chunk);
+      const stored = await queryRows(
+        connection,
+        'select v, v is null from t order by rowid'
+      );
+      expect(stored, type).toEqual(
+        [before[0], after[1], after[2], before[3], before[4]].map((v) => [
+          v,
+          v === null,
+        ])
+      );
+    }
+  });
+});
+
+test('a LIST flushes when a row that was never set has garbage entries', () => {
+  for (const [type, item] of [
+    [INTEGER, 1],
+    [BOOLEAN, true],
+    [VARCHAR, 'a'],
+    [LIST(BOOLEAN), listValue([true])],
+  ] as [DuckDBType, DuckDBValue][]) {
+    const chunk = DuckDBDataChunk.create([LIST(type)], 2);
+    // A new vector's memory is uninitialized; fill it to make that repeatable.
+    const garbage = new BigUint64Array(4).fill(0x7f7f7f7f7f7fn);
+    duckdb.copy_data_to_vector(
+      duckdb.data_chunk_get_vector(chunk.chunk, 0),
+      0,
+      garbage.buffer,
+      0,
+      garbage.byteLength
+    );
+    const vector = chunk.getColumnVector(0);
+    vector.setItem(0, listValue([item]));
+    vector.flush();
+    expect(vector.toArray(), String(type)).toEqual([
+      listValue([item]),
+      listValue([]),
+    ]);
+  }
 });

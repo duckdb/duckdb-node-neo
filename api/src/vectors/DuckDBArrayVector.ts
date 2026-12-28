@@ -4,6 +4,7 @@ import {
 } from '../DuckDBType';
 import {
   DuckDBArrayValue,
+  DuckDBValue,
 } from '../values';
 import { DuckDBVector } from './DuckDBVector';
 import { DuckDBValidity } from './DuckDBValidity';
@@ -73,11 +74,13 @@ export class DuckDBArrayVector extends DuckDBVector<DuckDBArrayValue> {
     if (!this.validity.itemValid(itemIndex)) {
       return null;
     }
-    return new DuckDBArrayValue(
-      this.childData
-        .slice(itemIndex * this.arrayType.length, this.arrayType.length)
-        .toArray()
-    );
+    // Read the elements directly: slicing the child for each row is slower.
+    const startIndex = itemIndex * this.arrayType.length;
+    const items: DuckDBValue[] = [];
+    for (let i = 0; i < this.arrayType.length; i++) {
+      items.push(this.childData.getItem(startIndex + i));
+    }
+    return new DuckDBArrayValue(items);
   }
   public override setItem(itemIndex: number, value: DuckDBArrayValue | null) {
     if (value != null) {
@@ -107,7 +110,10 @@ export class DuckDBArrayVector extends DuckDBVector<DuckDBArrayValue> {
     this.childData.flush();
     this.validity.flush(this.vector);
   }
-  public override slice(offset: number, length: number): DuckDBArrayVector {
+  protected override sliceRows(
+    offset: number,
+    length: number
+  ): DuckDBArrayVector {
     return new DuckDBArrayVector(
       this,
       this.arrayType,

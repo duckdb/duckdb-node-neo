@@ -74,7 +74,10 @@ export class DuckDBTimeTZVector extends DuckDBVector<DuckDBTimeTZValue> {
     );
     this.validity.flush(this.vector);
   }
-  public override slice(offset: number, length: number): DuckDBTimeTZVector {
+  protected override sliceRows(
+    offset: number,
+    length: number
+  ): DuckDBTimeTZVector {
     return new DuckDBTimeTZVector(
       this.items.subarray(offset, offset + length),
       this.validity.slice(offset, length),

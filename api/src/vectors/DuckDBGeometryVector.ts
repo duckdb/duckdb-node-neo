@@ -96,7 +96,10 @@ export class DuckDBGeometryVector extends DuckDBVector<DuckDBGeometryValue> {
     }
     this.validity.flush(this.vector);
   }
-  public override slice(offset: number, length: number): DuckDBGeometryVector {
+  protected override sliceRows(
+    offset: number,
+    length: number
+  ): DuckDBGeometryVector {
     return new DuckDBGeometryVector(
       new DataView(
         this.dataView.buffer,

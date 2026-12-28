@@ -69,7 +69,10 @@ export class DuckDBUSmallIntVector extends DuckDBVector<number> {
     );
     this.validity.flush(this.vector);
   }
-  public override slice(offset: number, length: number): DuckDBUSmallIntVector {
+  protected override sliceRows(
+    offset: number,
+    length: number
+  ): DuckDBUSmallIntVector {
     return new DuckDBUSmallIntVector(
       this.items.subarray(offset, offset + length),
       this.validity.slice(offset, length),

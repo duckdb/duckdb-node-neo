@@ -89,7 +89,10 @@ export class DuckDBIntervalVector extends DuckDBVector<DuckDBIntervalValue> {
     );
     this.validity.flush(this.vector);
   }
-  public override slice(offset: number, length: number): DuckDBIntervalVector {
+  protected override sliceRows(
+    offset: number,
+    length: number
+  ): DuckDBIntervalVector {
     return new DuckDBIntervalVector(
       new DataView(
         this.dataView.buffer,

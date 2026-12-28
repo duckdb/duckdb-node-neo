@@ -78,7 +78,10 @@ export class DuckDBUUIDVector extends DuckDBVector<DuckDBUUIDValue> {
     );
     this.validity.flush(this.vector);
   }
-  public override slice(offset: number, length: number): DuckDBUUIDVector {
+  protected override sliceRows(
+    offset: number,
+    length: number
+  ): DuckDBUUIDVector {
     return new DuckDBUUIDVector(
       new DataView(
         this.dataView.buffer,
