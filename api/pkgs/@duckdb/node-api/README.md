@@ -247,9 +247,9 @@ const result = await connection.run('select $a, $b, $c', {
 });
 ```
 
-The type of a list or array is inferred from its first item, and the type of a
-map from its first entry. If that item, key, or value is `null` but a later one
-is not, specify the type; otherwise binding throws.
+The type of a list or array is inferred from its first item, and the type
+of a map from its first entry. If that item or value is `null` but a later
+one is not, specify the type; otherwise binding throws.
 
 ### Specifying Values
 
