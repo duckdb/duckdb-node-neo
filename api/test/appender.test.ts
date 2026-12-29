@@ -909,6 +909,22 @@ describe('appender', () => {
       );
     });
   });
+  test('append list starting with null requires a type', async () => {
+    await withConnection(async (connection) => {
+      await connection.run('create table target(l INTEGER[])');
+      const appender = await connection.createAppender('target');
+      const value = listValue([null, 1]);
+      assert.throws(
+        () => appender.appendList(value),
+        /Cannot create non-null values of type SQLNULL/,
+      );
+      appender.appendList(value, LIST(INTEGER));
+      appender.endRow();
+      appender.closeSync();
+      const reader = await connection.runAndReadAll('from target');
+      assert.deepEqual(reader.getRows(), [[value]]);
+    });
+  });
   // Casting null to every type's toString() parses a 70,000-value ENUM, which
   // DuckDB 2.0 does about 5x slower than 1.5.6; on slow runners this can exceed
   // the default timeout. See https://github.com/duckdb/duckdb-node-neo/issues/522

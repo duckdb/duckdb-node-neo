@@ -333,7 +333,9 @@ export function createValue(type: DuckDBType, input: DuckDBValue): Value {
       }
       throw new Error(`input is not a bigint`);
     case DuckDBTypeId.SQLNULL:
-      return duckdb.create_null_value();
+      throw new Error(
+        `Cannot create non-null values of type SQLNULL. Specify a specific type.`
+      );
     case DuckDBTypeId.STRING_LITERAL:
       throw new Error(`Cannot create values of type STRING_LITERAL.`);
     case DuckDBTypeId.INTEGER_LITERAL:
