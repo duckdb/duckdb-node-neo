@@ -448,6 +448,45 @@ describe('prepared statements', () => {
       }
     });
   });
+  test('should fail gracefully when the first value is null and a later one is not when binding to prepared statements', async () => {
+    await withConnection(async (connection) => {
+      const prepared = await connection.prepare('select ?');
+      for (const value of [
+        listValue([null, 1]),
+        arrayValue([null, 1]),
+        mapValue([
+          { key: 'a', value: null },
+          { key: 'b', value: 1 },
+        ]),
+        mapValue([
+          { key: null, value: 1 },
+          { key: 'b', value: 2 },
+        ]),
+        listValue([listValue([null]), listValue([1])]),
+        listValue([structValue({ 'a': null }), structValue({ 'a': 1 })]),
+      ]) {
+        expect(() => prepared.bind([value]), `${value}`).toThrow(
+          'Cannot create non-null values of type SQLNULL. Specify a specific type.',
+        );
+      }
+    });
+  });
+  test('should bind lists starting with null when the type is specified or all items are null', async () => {
+    await withConnection(async (connection) => {
+      const result = await connection.run(
+        'select ? as typed, ? as all_null',
+        [listValue([null, 1]), listValue([null, null])],
+        [LIST(INTEGER)],
+      );
+      assertColumns(result, [
+        { name: 'typed', type: LIST(INTEGER) },
+        { name: 'all_null', type: LIST(SQLNULL) },
+      ]);
+      assert.deepEqual(await result.getRows(), [
+        [listValue([null, 1]), listValue([null, null])],
+      ]);
+    });
+  });
   test('should infer integer and floating-point values when binding to prepared statements', async () => {
     await withConnection(async (connection) => {
       const prepared = await connection.prepare('select ? as i1, ? as i2, ? as b1, ? as b2, ? as d');
