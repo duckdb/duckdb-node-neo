@@ -551,6 +551,12 @@ describe('types', () => {
     assert.equal(UUID.min.toString(), '00000000-0000-0000-0000-000000000000');
     assert.equal(UUID.max.toString(), 'ffffffff-ffff-ffff-ffff-ffffffffffff');
   });
+  test.each([4, 65537])('escapes backslashes in a %i-byte BLOB', (size) => {
+    const bytes = new Uint8Array(size).fill(0x41);
+    const offset = size - 4;
+    bytes.set([0x5c, 0x78, 0x30, 0x30], offset); // literal \x00
+    assert.equal(blobValue(bytes).toString().slice(offset), '\\x5Cx00');
+  });
   test('date isFinite', () => {
     assert.isTrue(DATE.epoch.isFinite);
     assert.isTrue(DATE.max.isFinite);

@@ -917,7 +917,7 @@ if (columnType.typeId === DuckDBTypeId.BIT) {
 
 if (columnType.typeId === DuckDBTypeId.BLOB) {
   const blobBytes = columnValue.bytes; // Uint8Array
-  const blobString = columnValue.toString();
+  const blobString = columnValue.toString(); // backslash bytes are escaped as \x5C
 }
 
 if (columnType.typeId === DuckDBTypeId.DATE) {
