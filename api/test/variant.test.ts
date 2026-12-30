@@ -1583,4 +1583,55 @@ describe('VARIANT', () => {
       assert.throws(() => chunk.setRows([[value]]), error);
     }
   });
+
+  test('vector writes refuse a non-null value of type SQLNULL', () => {
+    const chunk = DuckDBDataChunk.create([VARIANT], 1);
+    for (const value of [
+      variantValue(listValue([null, 1, 2])),
+      variantValue(arrayValue([null, 1])),
+      variantValue(
+        mapValue([
+          { key: 'a', value: null },
+          { key: 'b', value: 1 },
+        ]),
+      ),
+      variantValue(listValue([listValue([null]), listValue([1])])),
+      variantValue(
+        listValue([structValue({ a: null }), structValue({ a: 1 })]),
+      ),
+      variantValue(42, SQLNULL),
+    ]) {
+      assert.throws(
+        () => chunk.setRows([[value]]),
+        /Cannot create non-null values of type SQLNULL\. Specify a specific type\./,
+        `${value}`,
+      );
+    }
+  });
+
+  test('vector writes of values starting with null when the type is specified or all items are null', async () => {
+    await withConnection(async (connection) => {
+      await appendVariantChunk(connection, 't', [
+        variantValue(listValue([null, 1, 2]), LIST(INTEGER)),
+        variantValue(listValue([null, null])),
+        variantValue(arrayValue([null, null])),
+        variantValue(mapValue([{ key: 'a', value: null }])),
+        variantValue(listValue([listValue([null]), listValue([null])])),
+        variantValue(listValue([structValue({ a: null })])),
+        variantValue(null, SQLNULL),
+      ]);
+      const reader = await connection.runAndReadAll(
+        `select v::JSON::VARCHAR as json from t order by i`,
+      );
+      assert.deepStrictEqual(reader.getRowsJS(), [
+        ['[null,1,2]'],
+        ['[null,null]'],
+        ['[null,null]'],
+        ['[{"key":"a","value":null}]'],
+        ['[[null],[null]]'],
+        ['[{"a":null}]'],
+        [null],
+      ]);
+    });
+  });
 });
