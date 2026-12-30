@@ -84,8 +84,13 @@ function unwrap(
   type: DuckDBType
 ): { value: DuckDBValue; type: DuckDBType } {
   for (;;) {
-    if (value === null || type.typeId === DuckDBTypeId.SQLNULL) {
+    if (value === null) {
       return { value: null, type: SQLNULL };
+    }
+    if (type.typeId === DuckDBTypeId.SQLNULL) {
+      throw new Error(
+        `Cannot create non-null values of type SQLNULL. Specify a specific type.`
+      );
     }
     if (type.typeId === DuckDBTypeId.VARIANT) {
       if (value instanceof DuckDBVariantValue) {
