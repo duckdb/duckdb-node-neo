@@ -13,11 +13,13 @@ export class DuckDBBlobValue {
     return stringFromBlob(this.bytes);
   }
 
+  /** Encodes the string as UTF-8; `\xNN` escapes are not decoded. */
   public static fromString(str: string): DuckDBBlobValue {
     return new DuckDBBlobValue(Buffer.from(bytesFromString(str)));
   }
 }
 
+/** Takes raw bytes, or a string to encode as UTF-8 (`\xNN` is not decoded). */
 export function blobValue(input: Uint8Array | string): DuckDBBlobValue {
   if (typeof input === 'string') {
     return DuckDBBlobValue.fromString(input);
