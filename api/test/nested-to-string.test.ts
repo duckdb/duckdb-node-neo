@@ -2,6 +2,7 @@ import { assert, beforeAll, describe, test } from 'vitest';
 import {
   BLOB,
   DuckDBConnection,
+  DuckDBListValue,
   DuckDBType,
   DuckDBValue,
   LIST,
@@ -219,7 +220,7 @@ describe('toString of nested values', () => {
     });
   });
 
-  test('a GEOMETRY list is read back through BLOB[]', async () => {
+  test('a GEOMETRY list is read back through BLOB[] or geometryValue', async () => {
     await withConnection(async (connection) => {
       const points = [
         '0101000000000000000000F03F0000000000000040', // POINT (1 2)
@@ -230,6 +231,14 @@ describe('toString of nested values', () => {
         connection,
         listValue(points),
         'BLOB[]::GEOMETRY[]',
+      );
+      const texts = await readOne(connection, 'select $1::VARCHAR::VARCHAR[]', [
+        listValue(points).toString(),
+      ]);
+      assert.instanceOf(texts, DuckDBListValue);
+      assert.deepStrictEqual(
+        texts.items.map((text) => geometryValue(text as string)),
+        points,
       );
     });
   });
