@@ -1026,6 +1026,60 @@ if (columnType.typeId === DuckDBTypeId.UUID) {
 // other possible values are: null, boolean, number, bigint, or string
 ```
 
+### Convert Data Values to Strings
+
+Every value with its own class has a `toString` method. For a LIST, ARRAY,
+STRUCT, MAP, or tuple, DuckDB can read the result back: casting the text to
+the value's type gives the same value, except as described below. The text
+isn't always identical to the result of casting the value to VARCHAR in
+DuckDB.
+
+```ts
+const reader = await connection.runAndReadAll(
+  `select {'name': 'it''s', 'days': [DATE '2020-01-02']} as v`
+);
+const text = reader.getRows()[0][0].toString();
+// {'name': 'it\'s', 'days': ['2020-01-02']}
+
+await connection.run(
+  `select $1::STRUCT("name" VARCHAR, "days" DATE[])`,
+  [text]
+);
+```
+
+| Type | Format |
+|---|---|
+| LIST, ARRAY | `[1, 2]` |
+| STRUCT | `{'a': 1, 'b': 2}` |
+| MAP | `{'a'=1, 'b'=2}` |
+| Tuple | `(1, 'a')` |
+
+Inside these containers:
+
+- Numbers (including DECIMAL and BIGNUM), booleans, and `NULL` are not
+  quoted.
+- Nested containers are not quoted. Their contents follow these same rules.
+- A UNION or VARIANT is written as the value it holds.
+- Everything else is put in single quotes: strings, enums, blobs, dates,
+  times, timestamps, intervals, UUIDs, bits, and geometries. STRUCT keys
+  are quoted, too.
+- Inside quotes, `\` is written as `\\` and `'` as `\'`.
+
+Values that aren't inside a container are not quoted.
+
+The text doesn't include the type, so you need to know it to read the text
+back. For example, `[42]` could be an `INTEGER[]` or a `DOUBLE[]`. Even
+with the type, some values can't be fully read back:
+
+| Type | What happens |
+|---|---|
+| UNION | The tag isn't in the text, so DuckDB chooses the member. If no member accepts text, the cast fails or gives `NULL`. |
+| VARIANT | The inner type isn't in the text, so the value is read as a string. |
+| GEOMETRY | The text is escaped WKB, which can't be cast directly to GEOMETRY. Cast through BLOB instead: `text::BLOB[]::GEOMETRY[]`. |
+| JSON in a LIST | DuckDB reads text cast to `JSON[]` as one JSON document, so the cast fails. Cast through VARCHAR instead: `text::VARCHAR[]::JSON[]`. |
+| Empty tuple | It is read from DuckDB as an empty struct, so its text is `{}`. |
+| TIMESTAMPTZ | The minimum value is out of range when cast back in some time zones. |
+
 ### Displaying Timezones
 
 Converting a TIMESTAMP_TZ or TIMESTAMPTZ_NS value to a string depends on
