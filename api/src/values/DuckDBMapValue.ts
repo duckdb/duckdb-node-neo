@@ -15,7 +15,7 @@ export class DuckDBMapValue {
 
   public toString(): string {
     return `{${this.entries.map(({ key, value }) =>
-      `${displayStringForDuckDBValue(key)}: ${displayStringForDuckDBValue(value)}`
+      `${displayStringForDuckDBValue(key)}=${displayStringForDuckDBValue(value)}`
     ).join(', ')}}`;
   }
 }

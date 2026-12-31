@@ -812,7 +812,7 @@ describe('VARIANT', () => {
                describe_variant([1, 2]::VARIANT) as c
       `);
       assert.deepStrictEqual(reader.getRowObjects(), [
-        { a: '1', b: "'two'", c: '[1, 2]' },
+        { a: '1', b: 'two', c: '[1, 2]' },
       ]);
     });
   });

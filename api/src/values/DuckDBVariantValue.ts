@@ -1,4 +1,3 @@
-import { displayStringForDuckDBValue } from '../conversion/displayStringForDuckDBValue';
 // Type-only import avoids a runtime cycle with ../DuckDBType, which itself
 // pulls in the values barrel.
 import type { DuckDBType } from '../DuckDBType';
@@ -22,7 +21,10 @@ export class DuckDBVariantValue {
     this.type = type;
   }
   public toString(): string {
-    return displayStringForDuckDBValue(this.value);
+    if (this.value == null) {
+      return 'NULL';
+    }
+    return this.value.toString();
   }
 }
 

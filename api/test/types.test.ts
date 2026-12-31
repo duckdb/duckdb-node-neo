@@ -459,7 +459,7 @@ describe('types', () => {
         { key: 1, value: 'a' },
         { key: 2, value: 'b' },
       ]).toString(),
-      `{1: 'a', 2: 'b'}`,
+      `{1='a', 2='b'}`,
     );
 
     // struct
