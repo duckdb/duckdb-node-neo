@@ -14,9 +14,11 @@ suite('config', () => {
     );
   });
   test('get_config_flag out of bounds', () => {
-    expect(() => duckdb.get_config_flag(-1)).toThrowError(
-      /^Config option not found$/,
-    );
+    for (const index of [duckdb.config_count(), 2 ** 32, Number.MAX_SAFE_INTEGER]) {
+      expect(() => duckdb.get_config_flag(index)).toThrowError(
+        /^Config option not found$/,
+      );
+    }
   });
   test('create, set, and destroy', () => {
     const config = duckdb.create_config();

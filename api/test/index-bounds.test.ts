@@ -17,8 +17,15 @@ test('a data chunk rejects an out-of-range column index', () => {
   );
   expect(() => chunk.getColumnValues(2)).toThrowError('out of range');
   expect(() => chunk.setColumnValues(2, [1])).toThrowError('out of range');
-  // A negative index reaches the binding as a large unsigned one.
-  expect(() => chunk.getColumnVector(-1)).toThrowError('out of range');
+  expect(() => chunk.getColumnVector(2 ** 32)).toThrowError(
+    'column index 4294967296 is out of range (count: 2)'
+  );
+  expect(() => chunk.getColumnVector(-1)).toThrowError(
+    'column_index out of non-negative safe integer range'
+  );
+  expect(() => chunk.getColumnVector(0.9)).toThrowError(
+    'column_index is not an integer'
+  );
 });
 
 test('a result rejects an out-of-range column index', async () => {

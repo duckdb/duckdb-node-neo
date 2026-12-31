@@ -14,9 +14,9 @@ suite('index bounds', () => {
     expect(() => duckdb.data_chunk_get_vector(chunk, 2)).toThrowError(
       'column index 2 is out of range (count: 2)'
     );
-    // A negative index arrives as a large unsigned one, so it lands here too.
+    // Refused on conversion, before the bounds check.
     expect(() => duckdb.data_chunk_get_vector(chunk, -1)).toThrowError(
-      'is out of range (count: 2)'
+      'column_index out of non-negative safe integer range'
     );
     expect(() => duckdb.data_chunk_get_vector(chunk, 1)).not.toThrow();
   });

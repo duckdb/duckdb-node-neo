@@ -506,8 +506,8 @@ private:
   // function create_time_tz(micros: number, offset: number): TimeTZ
   Napi::Value create_time_tz(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto micros = info[0].As<Napi::Number>().Int64Value();
-    auto offset = info[1].As<Napi::Number>().Int32Value();
+    auto micros = GetTimeTZMicrosFromNumber(env, info[0].As<Napi::Number>(), "micros");
+    auto offset = GetTimeTZOffsetFromNumber(env, info[1].As<Napi::Number>(), "offset");
     auto time_tz = duckdb_create_time_tz(micros, offset);
     return MakeTimeTZObject(env, time_tz);
   }
@@ -635,8 +635,8 @@ private:
   Napi::Value double_to_decimal(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto input_double = info[0].As<Napi::Number>().DoubleValue();
-    auto width = info[1].As<Napi::Number>().Uint32Value();
-    auto scale = info[2].As<Napi::Number>().Uint32Value();
+    auto width = GetUInt8FromNumber(env, info[1].As<Napi::Number>(), "width");
+    auto scale = GetUInt8FromNumber(env, info[2].As<Napi::Number>(), "scale");
     auto decimal = duckdb_double_to_decimal(input_double, width, scale);
     return MakeDecimalObject(env, decimal);
   }
@@ -770,7 +770,7 @@ private:
   Napi::Value appender_column_type(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto appender = GetAppenderFromExternal(env, info[0]);
-    auto column_index = info[1].As<Napi::Number>().Uint32Value();
+    auto column_index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "column_index");
     auto logical_type = duckdb_appender_column_type(appender, column_index);
     if (!logical_type) {
       ThrowIndexOutOfRange(env, column_index, duckdb_appender_column_count(appender), "column");
@@ -1661,7 +1661,7 @@ private:
   Napi::Value copy_function_bind_get_column_type(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto bind_info = GetCopyFunctionBindInfoFromExternal(env, info[0]);
-    auto column_index = info[1].As<Napi::Number>().Uint32Value();
+    auto column_index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "column_index");
     auto logical_type = duckdb_copy_function_bind_get_column_type(bind_info, column_index);
     if (!logical_type) {
       throw Napi::Error::New(env, "Failed to get column type");
@@ -1987,7 +1987,7 @@ private:
     auto env = info.Env();
     auto &data_chunk_holder = GetDataChunkHolderFromExternal(env, info[0]);
     auto chunk = data_chunk_holder->chunk;
-    auto column_index = info[1].As<Napi::Number>().Uint32Value();
+    auto column_index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "column_index");
     auto vector = duckdb_data_chunk_get_vector(chunk, column_index);
     if (!vector) {
       ThrowIndexOutOfRange(env, column_index, duckdb_data_chunk_get_column_count(chunk), "column");
@@ -2009,7 +2009,7 @@ private:
   Napi::Value data_chunk_set_size(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto chunk = GetDataChunkFromExternal(env, info[0]);
-    auto size = info[1].As<Napi::Number>().Uint32Value();
+    auto size = GetUInt32FromNumber(env, info[1].As<Napi::Number>(), "size");
     auto old_size = duckdb_data_chunk_get_size(chunk);
     duckdb_data_chunk_set_size(chunk, size);
     // DuckDB refuses a size above the chunk's capacity without reporting it,
@@ -2114,7 +2114,7 @@ private:
   // function get_config_flag(index: number): ConfigFlag
   Napi::Value get_config_flag(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto index = info[0].As<Napi::Number>().Uint32Value();
+    auto index = GetNonNegativeSafeIntegerFromNumber(env, info[0].As<Napi::Number>(), "index");
     const char *name;
     const char *description;
     if (duckdb_get_config_flag(index, &name, &description)) {
@@ -2301,8 +2301,7 @@ private:
     auto file_handle = GetFileHandleFromExternal(env, info[0]);
     // Positions come back from tell and size as numbers, so accept only those a
     // number holds exactly. duckdb rejects a negative one without setting an error.
-    auto position = GetIntegerInRangeFromNumber(env, info[1].As<Napi::Number>(),
-      0, 9007199254740991.0 /* Number.MAX_SAFE_INTEGER */, "non-negative safe integer", "position");
+    auto position = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "position");
     if (duckdb_file_handle_seek(file_handle, static_cast<int64_t>(position))) {
       ThrowErrorData(env, duckdb_file_handle_error_data(file_handle), "Failed to seek in file");
     }
@@ -2430,7 +2429,7 @@ private:
   // function create_logical_type(type: Type): LogicalType
   Napi::Value create_logical_type(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto type = static_cast<duckdb_type>(info[0].As<Napi::Number>().Uint32Value());
+    auto type = static_cast<duckdb_type>(GetUInt32FromNumber(env, info[0].As<Napi::Number>(), "type"));
     auto logical_type = duckdb_create_logical_type(type);
     return CreateExternalForLogicalType(env, logical_type);
   }
@@ -2473,7 +2472,7 @@ private:
   Napi::Value create_array_type(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto child_logical_type = GetLogicalTypeFromExternal(env, info[0]);
-    auto array_size = info[1].As<Napi::Number>().Uint32Value();
+    auto array_size = GetUInt32FromNumber(env, info[1].As<Napi::Number>(), "array_size");
     auto array_logical_type = duckdb_create_array_type(child_logical_type, array_size);
     return CreateExternalForLogicalType(env, array_logical_type);
   }
@@ -2558,8 +2557,8 @@ private:
   // function create_decimal_type(width: number, scale: number): LogicalType
   Napi::Value create_decimal_type(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto width = info[0].As<Napi::Number>().Uint32Value();
-    auto scale = info[1].As<Napi::Number>().Uint32Value();
+    auto width = GetUInt8FromNumber(env, info[0].As<Napi::Number>(), "width");
+    auto scale = GetUInt8FromNumber(env, info[1].As<Napi::Number>(), "scale");
     auto decimal_logical_type = duckdb_create_decimal_type(width, scale);
     return CreateExternalForLogicalType(env, decimal_logical_type);
   }
@@ -2623,7 +2622,7 @@ private:
   Napi::Value enum_dictionary_value(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto enum_logical_type = GetLogicalTypeFromExternal(env, info[0]);
-    auto index = info[1].As<Napi::Number>().Uint32Value();
+    auto index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "index");
     CheckIndexInRange(env, index, duckdb_enum_dictionary_size(enum_logical_type), "enum value");
     auto value = duckdb_enum_dictionary_value(enum_logical_type, index);
     auto str = Napi::String::New(env, value);
@@ -2690,7 +2689,7 @@ private:
   Napi::Value struct_type_child_name(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto struct_logical_type = GetLogicalTypeFromExternal(env, info[0]);
-    auto index = info[1].As<Napi::Number>().Uint32Value();
+    auto index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "index");
     CheckIndexInRange(env, index, duckdb_struct_type_child_count(struct_logical_type), "struct entry");
     auto child_name = duckdb_struct_type_child_name(struct_logical_type, index);
     auto str = Napi::String::New(env, child_name);
@@ -2703,7 +2702,7 @@ private:
   Napi::Value struct_type_child_type(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto struct_logical_type = GetLogicalTypeFromExternal(env, info[0]);
-    auto index = info[1].As<Napi::Number>().Uint32Value();
+    auto index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "index");
     CheckIndexInRange(env, index, duckdb_struct_type_child_count(struct_logical_type), "struct entry");
     auto child_logical_type = duckdb_struct_type_child_type(struct_logical_type, index);
     return CreateExternalForLogicalType(env, child_logical_type);
@@ -2723,7 +2722,7 @@ private:
   Napi::Value union_type_member_name(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto union_logical_type = GetLogicalTypeFromExternal(env, info[0]);
-    auto index = info[1].As<Napi::Number>().Uint32Value();
+    auto index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "index");
     CheckIndexInRange(env, index, duckdb_union_type_member_count(union_logical_type), "union member");
     auto member_name = duckdb_union_type_member_name(union_logical_type, index);
     auto str = Napi::String::New(env, member_name);
@@ -2736,7 +2735,7 @@ private:
   Napi::Value union_type_member_type(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto union_logical_type = GetLogicalTypeFromExternal(env, info[0]);
-    auto index = info[1].As<Napi::Number>().Uint32Value();
+    auto index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "index");
     CheckIndexInRange(env, index, duckdb_union_type_member_count(union_logical_type), "union member");
     auto member_logical_type = duckdb_union_type_member_type(union_logical_type, index);
     return CreateExternalForLogicalType(env, member_logical_type);
@@ -2828,7 +2827,7 @@ private:
   // function pending_execution_is_finished(pending_state: PendingState): boolean
   Napi::Value pending_execution_is_finished(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto pending_state = static_cast<duckdb_pending_state>(info[0].As<Napi::Number>().Uint32Value());
+    auto pending_state = static_cast<duckdb_pending_state>(GetUInt32FromNumber(env, info[0].As<Napi::Number>(), "pending_state"));
     auto is_finished = duckdb_pending_execution_is_finished(pending_state);
     return Napi::Boolean::New(env, is_finished);
   }
@@ -2871,7 +2870,7 @@ private:
   Napi::Value parameter_name(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto prepared_statement = GetPreparedStatementFromExternal(env, info[0]);
-    auto index = info[1].As<Napi::Number>().Uint32Value();
+    auto index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "index");
     auto parameter_name = duckdb_parameter_name(prepared_statement, index);
     // duckdb.h: null means the index is out of range. Without this, the null
     // reaches Napi::String::New and surfaces as "Error in native callback".
@@ -2888,7 +2887,7 @@ private:
   Napi::Value param_type(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto prepared_statement = GetPreparedStatementFromExternal(env, info[0]);
-    auto index = info[1].As<Napi::Number>().Uint32Value();
+    auto index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "index");
     // Checked before the call rather than from the return value: duckdb.h says
     // INVALID means out of range, but it is also what a parameter in range
     // reports before it is bound, so it cannot tell the two apart.
@@ -2902,7 +2901,7 @@ private:
   Napi::Value param_logical_type(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto prepared_statement = GetPreparedStatementFromExternal(env, info[0]);
-    auto index = info[1].As<Napi::Number>().Uint32Value();
+    auto index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "index");
     auto logical_type = duckdb_param_logical_type(prepared_statement, index);
     if (!logical_type) {
       throw Napi::Error::New(env, "Failed to get param logical type");
@@ -2944,7 +2943,7 @@ private:
   Napi::Value prepared_statement_column_name(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto prepared_statement = GetPreparedStatementFromExternal(env, info[0]);
-    auto index = info[1].As<Napi::Number>().Uint32Value();
+    auto index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "index");
     auto column_name = duckdb_prepared_statement_column_name(prepared_statement, index);
     if (!column_name) {
       throw Napi::Error::New(env, "Failed to get prepared statement column name");
@@ -2959,7 +2958,7 @@ private:
   Napi::Value prepared_statement_column_logical_type(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto prepared_statement = GetPreparedStatementFromExternal(env, info[0]);
-    auto index = info[1].As<Napi::Number>().Uint32Value();
+    auto index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "index");
     auto logical_type = duckdb_prepared_statement_column_logical_type(prepared_statement, index);
     if (!logical_type) {
       throw Napi::Error::New(env, "Failed to get prepared statement column logical type");
@@ -2972,7 +2971,7 @@ private:
   Napi::Value prepared_statement_column_type(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto prepared_statement = GetPreparedStatementFromExternal(env, info[0]);
-    auto index = info[1].As<Napi::Number>().Uint32Value();
+    auto index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "index");
     // Checked before the call rather than from the return value: duckdb.h says
     // INVALID means out of range, but it also comes back for a column in range
     // whose type is still ambiguous, so it cannot tell the two apart.
@@ -2987,7 +2986,7 @@ private:
   Napi::Value bind_value(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto prepared_statement = GetPreparedStatementToBindFromExternal(env, info[0]);
-    auto index = info[1].As<Napi::Number>().Uint32Value();
+    auto index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "index");
     auto value = GetValueFromExternal(env, info[2]);
     if (duckdb_bind_value(prepared_statement, index, value)) {
       ThrowBindError(env, prepared_statement, "value");
@@ -3013,7 +3012,7 @@ private:
   Napi::Value bind_boolean(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto prepared_statement = GetPreparedStatementToBindFromExternal(env, info[0]);
-    auto index = info[1].As<Napi::Number>().Uint32Value();
+    auto index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "index");
     auto value = info[2].As<Napi::Boolean>();
     if (duckdb_bind_boolean(prepared_statement, index, value)) {
       ThrowBindError(env, prepared_statement, "boolean");
@@ -3026,7 +3025,7 @@ private:
   Napi::Value bind_int8(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto prepared_statement = GetPreparedStatementToBindFromExternal(env, info[0]);
-    auto index = info[1].As<Napi::Number>().Uint32Value();
+    auto index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "index");
     auto value = GetInt8FromNumber(env, info[2].As<Napi::Number>());
     if (duckdb_bind_int8(prepared_statement, index, value)) {
       ThrowBindError(env, prepared_statement, "int8");
@@ -3039,7 +3038,7 @@ private:
   Napi::Value bind_int16(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto prepared_statement = GetPreparedStatementToBindFromExternal(env, info[0]);
-    auto index = info[1].As<Napi::Number>().Uint32Value();
+    auto index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "index");
     auto value = GetInt16FromNumber(env, info[2].As<Napi::Number>());
     if (duckdb_bind_int16(prepared_statement, index, value)) {
       ThrowBindError(env, prepared_statement, "int16");
@@ -3052,7 +3051,7 @@ private:
   Napi::Value bind_int32(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto prepared_statement = GetPreparedStatementToBindFromExternal(env, info[0]);
-    auto index = info[1].As<Napi::Number>().Uint32Value();
+    auto index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "index");
     auto value = GetInt32FromNumber(env, info[2].As<Napi::Number>());
     if (duckdb_bind_int32(prepared_statement, index, value)) {
       ThrowBindError(env, prepared_statement, "int32");
@@ -3065,7 +3064,7 @@ private:
   Napi::Value bind_int64(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto prepared_statement = GetPreparedStatementToBindFromExternal(env, info[0]);
-    auto index = info[1].As<Napi::Number>().Uint32Value();
+    auto index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "index");
     bool lossless;
     auto value = info[2].As<Napi::BigInt>().Int64Value(&lossless);
     if (!lossless) {
@@ -3082,7 +3081,7 @@ private:
   Napi::Value bind_hugeint(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto prepared_statement = GetPreparedStatementToBindFromExternal(env, info[0]);
-    auto index = info[1].As<Napi::Number>().Uint32Value();
+    auto index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "index");
     auto value = GetHugeIntFromBigInt(env, info[2].As<Napi::BigInt>());
     if (duckdb_bind_hugeint(prepared_statement, index, value)) {
       ThrowBindError(env, prepared_statement, "hugeint");
@@ -3095,7 +3094,7 @@ private:
   Napi::Value bind_uhugeint(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto prepared_statement = GetPreparedStatementToBindFromExternal(env, info[0]);
-    auto index = info[1].As<Napi::Number>().Uint32Value();
+    auto index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "index");
     auto value = GetUHugeIntFromBigInt(env, info[2].As<Napi::BigInt>());
     if (duckdb_bind_uhugeint(prepared_statement, index, value)) {
       ThrowBindError(env, prepared_statement, "uhugeint");
@@ -3108,7 +3107,7 @@ private:
   Napi::Value bind_decimal(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto prepared_statement = GetPreparedStatementToBindFromExternal(env, info[0]);
-    auto index = info[1].As<Napi::Number>().Uint32Value();
+    auto index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "index");
     auto value = GetDecimalFromObject(env, info[2].As<Napi::Object>());
     if (duckdb_bind_decimal(prepared_statement, index, value)) {
       ThrowBindError(env, prepared_statement, "decimal");
@@ -3121,7 +3120,7 @@ private:
   Napi::Value bind_uint8(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto prepared_statement = GetPreparedStatementToBindFromExternal(env, info[0]);
-    auto index = info[1].As<Napi::Number>().Uint32Value();
+    auto index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "index");
     auto value = GetUInt8FromNumber(env, info[2].As<Napi::Number>());
     if (duckdb_bind_uint8(prepared_statement, index, value)) {
       ThrowBindError(env, prepared_statement, "uint8");
@@ -3134,7 +3133,7 @@ private:
   Napi::Value bind_uint16(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto prepared_statement = GetPreparedStatementToBindFromExternal(env, info[0]);
-    auto index = info[1].As<Napi::Number>().Uint32Value();
+    auto index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "index");
     auto value = GetUInt16FromNumber(env, info[2].As<Napi::Number>());
     if (duckdb_bind_uint16(prepared_statement, index, value)) {
       ThrowBindError(env, prepared_statement, "uint16");
@@ -3147,7 +3146,7 @@ private:
   Napi::Value bind_uint32(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto prepared_statement = GetPreparedStatementToBindFromExternal(env, info[0]);
-    auto index = info[1].As<Napi::Number>().Uint32Value();
+    auto index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "index");
     auto value = GetUInt32FromNumber(env, info[2].As<Napi::Number>());
     if (duckdb_bind_uint32(prepared_statement, index, value)) {
       ThrowBindError(env, prepared_statement, "uint32");
@@ -3160,7 +3159,7 @@ private:
   Napi::Value bind_uint64(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto prepared_statement = GetPreparedStatementToBindFromExternal(env, info[0]);
-    auto index = info[1].As<Napi::Number>().Uint32Value();
+    auto index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "index");
     bool lossless;
     auto value = info[2].As<Napi::BigInt>().Uint64Value(&lossless);
     if (!lossless) {
@@ -3177,7 +3176,7 @@ private:
   Napi::Value bind_float(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto prepared_statement = GetPreparedStatementToBindFromExternal(env, info[0]);
-    auto index = info[1].As<Napi::Number>().Uint32Value();
+    auto index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "index");
     auto value = info[2].As<Napi::Number>().FloatValue();
     if (duckdb_bind_float(prepared_statement, index, value)) {
       ThrowBindError(env, prepared_statement, "float");
@@ -3190,7 +3189,7 @@ private:
   Napi::Value bind_double(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto prepared_statement = GetPreparedStatementToBindFromExternal(env, info[0]);
-    auto index = info[1].As<Napi::Number>().Uint32Value();
+    auto index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "index");
     auto value = info[2].As<Napi::Number>().DoubleValue();
     if (duckdb_bind_double(prepared_statement, index, value)) {
       ThrowBindError(env, prepared_statement, "double");
@@ -3203,7 +3202,7 @@ private:
   Napi::Value bind_date(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto prepared_statement = GetPreparedStatementToBindFromExternal(env, info[0]);
-    auto index = info[1].As<Napi::Number>().Uint32Value();
+    auto index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "index");
     auto value = GetDateFromObject(env, info[2].As<Napi::Object>());
     if (duckdb_bind_date(prepared_statement, index, value)) {
       ThrowBindError(env, prepared_statement, "date");
@@ -3216,7 +3215,7 @@ private:
   Napi::Value bind_time(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto prepared_statement = GetPreparedStatementToBindFromExternal(env, info[0]);
-    auto index = info[1].As<Napi::Number>().Uint32Value();
+    auto index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "index");
     auto value = GetTimeFromObject(env, info[2].As<Napi::Object>());
     if (duckdb_bind_time(prepared_statement, index, value)) {
       ThrowBindError(env, prepared_statement, "time");
@@ -3229,7 +3228,7 @@ private:
   Napi::Value bind_timestamp(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto prepared_statement = GetPreparedStatementToBindFromExternal(env, info[0]);
-    auto index = info[1].As<Napi::Number>().Uint32Value();
+    auto index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "index");
     auto value = GetTimestampFromObject(env, info[2].As<Napi::Object>());
     if (duckdb_bind_timestamp(prepared_statement, index, value)) {
       ThrowBindError(env, prepared_statement, "timestamp");
@@ -3242,7 +3241,7 @@ private:
   Napi::Value bind_timestamp_tz(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto prepared_statement = GetPreparedStatementToBindFromExternal(env, info[0]);
-    auto index = info[1].As<Napi::Number>().Uint32Value();
+    auto index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "index");
     auto value = GetTimestampFromObject(env, info[2].As<Napi::Object>());
     if (duckdb_bind_timestamp_tz(prepared_statement, index, value)) {
       ThrowBindError(env, prepared_statement, "timestamp_tz");
@@ -3255,7 +3254,7 @@ private:
   Napi::Value bind_interval(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto prepared_statement = GetPreparedStatementToBindFromExternal(env, info[0]);
-    auto index = info[1].As<Napi::Number>().Uint32Value();
+    auto index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "index");
     auto value = GetIntervalFromObject(env, info[2].As<Napi::Object>());
     if (duckdb_bind_interval(prepared_statement, index, value)) {
       ThrowBindError(env, prepared_statement, "interval");
@@ -3268,7 +3267,7 @@ private:
   Napi::Value bind_varchar(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto prepared_statement = GetPreparedStatementToBindFromExternal(env, info[0]);
-    auto index = info[1].As<Napi::Number>().Uint32Value();
+    auto index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "index");
     std::string value = info[2].As<Napi::String>();
     if (duckdb_bind_varchar_length(prepared_statement, index, value.c_str(), value.size())) {
       ThrowBindError(env, prepared_statement, "varchar");
@@ -3284,7 +3283,7 @@ private:
   Napi::Value bind_blob(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto prepared_statement = GetPreparedStatementToBindFromExternal(env, info[0]);
-    auto index = info[1].As<Napi::Number>().Uint32Value();
+    auto index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "index");
     auto array = info[2].As<Napi::Uint8Array>();
     auto data = reinterpret_cast<void*>(array.Data());
     auto length = array.ByteLength();
@@ -3299,7 +3298,7 @@ private:
   Napi::Value bind_null(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto prepared_statement = GetPreparedStatementToBindFromExternal(env, info[0]);
-    auto index = info[1].As<Napi::Number>().Uint32Value();
+    auto index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "index");
     if (duckdb_bind_null(prepared_statement, index)) {
       ThrowBindError(env, prepared_statement, "null");
     }
@@ -3333,7 +3332,7 @@ private:
     auto env = info.Env();
     auto connectionValue = info[0];
     auto extractedStatementsValue = info[1];
-    auto index = info[2].As<Napi::Number>().Uint32Value();
+    auto index = GetNonNegativeSafeIntegerFromNumber(env, info[2].As<Napi::Number>(), "index");
     auto worker = new PrepareExtractedStatementWorker(env, connectionValue, extractedStatementsValue, index);
     worker->Queue();
     return worker->Promise();
@@ -3406,7 +3405,7 @@ private:
   Napi::Value column_name(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto result_ptr = GetResultFromExternal(env, info[0]);
-    auto column_index = info[1].As<Napi::Number>().Uint32Value();
+    auto column_index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "column_index");
     auto column_name = duckdb_column_name(result_ptr, column_index);
     if (!column_name) {
       ThrowIndexOutOfRange(env, column_index, duckdb_column_count(result_ptr), "column");
@@ -3419,7 +3418,7 @@ private:
   Napi::Value column_type(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto result_ptr = GetResultFromExternal(env, info[0]);
-    auto column_index = info[1].As<Napi::Number>().Uint32Value();
+    auto column_index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "column_index");
     auto column_type = duckdb_column_type(result_ptr, column_index);
     // duckdb.h: INVALID means the column is out of range. A column of a
     // successful result never has it otherwise.
@@ -3443,7 +3442,7 @@ private:
   Napi::Value column_logical_type(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto result_ptr = GetResultFromExternal(env, info[0]);
-    auto column_index = info[1].As<Napi::Number>().Uint32Value();
+    auto column_index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "column_index");
     auto column_logical_type = duckdb_column_logical_type(result_ptr, column_index);
     if (!column_logical_type) {
       ThrowIndexOutOfRange(env, column_index, duckdb_column_count(result_ptr), "column");
@@ -3558,7 +3557,7 @@ private:
   Napi::Value result_get_chunk(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto result_ptr = GetResultFromExternal(env, info[0]);
-    auto chunk_index = info[1].As<Napi::Number>().Uint32Value();
+    auto chunk_index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "chunk_index");
     auto chunk = duckdb_result_get_chunk(*result_ptr, chunk_index);
     if (!chunk) {
       throw Napi::Error::New(env, "Failed to get data chunk. Only supported for materialized results.");
@@ -4124,7 +4123,7 @@ private:
   Napi::Value bind_get_parameter(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto bind_info = GetTableFunctionBindInfoFromExternal(env, info[0]);
-    auto index = info[1].As<Napi::Number>().Uint32Value();
+    auto index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "index");
     auto value = duckdb_bind_get_parameter(bind_info, index);
     if (!value) {
       throw Napi::Error::New(env, "Failed to get parameter");
@@ -4163,9 +4162,9 @@ private:
   Napi::Value bind_set_cardinality(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto bind_info = GetTableFunctionBindInfoFromExternal(env, info[0]);
-    // Read as 64 bits: unlike a chunk size or a column count, a cardinality
-    // estimate can exceed what fits in 32.
-    auto cardinality = info[1].As<Napi::Number>().Int64Value();
+    // Unlike a chunk size or a column count, a cardinality estimate can exceed
+    // what fits in 32 bits.
+    auto cardinality = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "cardinality");
     auto is_exact = info[2].As<Napi::Boolean>().Value();
     duckdb_bind_set_cardinality(bind_info, cardinality, is_exact);
     return env.Undefined();
@@ -4231,7 +4230,7 @@ private:
   Napi::Value init_get_column_index(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto init_info = GetTableFunctionInitInfoFromExternal(env, info[0]);
-    auto column_index = info[1].As<Napi::Number>().Uint32Value();
+    auto column_index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "column_index");
     auto index = duckdb_init_get_column_index(init_info, column_index);
     return Napi::Number::New(env, index);
   }
@@ -4241,7 +4240,7 @@ private:
   Napi::Value init_set_max_threads(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto init_info = GetTableFunctionInitInfoFromExternal(env, info[0]);
-    auto max_threads = info[1].As<Napi::Number>().Uint32Value();
+    auto max_threads = GetUInt32FromNumber(env, info[1].As<Napi::Number>(), "max_threads");
     duckdb_init_set_max_threads(init_info, max_threads);
     return env.Undefined();
   }
@@ -4328,7 +4327,7 @@ private:
   Napi::Value table_function_bind_get_result_column_name(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto bind_info = GetTableFunctionBindInfoFromExternal(env, info[0]);
-    auto column_index = info[1].As<Napi::Number>().Uint32Value();
+    auto column_index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "column_index");
     auto column_name = duckdb_table_function_bind_get_result_column_name(bind_info, column_index);
     if (!column_name) {
       throw Napi::Error::New(env, "Failed to get result column name");
@@ -4341,7 +4340,7 @@ private:
   Napi::Value table_function_bind_get_result_column_type(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto bind_info = GetTableFunctionBindInfoFromExternal(env, info[0]);
-    auto column_index = info[1].As<Napi::Number>().Uint32Value();
+    auto column_index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "column_index");
     auto logical_type = duckdb_table_function_bind_get_result_column_type(bind_info, column_index);
     if (!logical_type) {
       throw Napi::Error::New(env, "Failed to get result column type");
@@ -5044,7 +5043,7 @@ private:
   Napi::Value create_union_value(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto union_type = GetLogicalTypeFromExternal(env, info[0]);
-    auto tag_index = info[1].As<Napi::Number>().Uint32Value();
+    auto tag_index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "tag_index");
     auto value = GetValueFromExternal(env, info[2]);
     auto union_value = duckdb_create_union_value(union_type, tag_index, value);
     if (!union_value) {
@@ -5067,7 +5066,7 @@ private:
   Napi::Value get_map_key(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto value = GetValueFromExternal(env, info[0]);
-    auto index = info[1].As<Napi::Number>().Uint32Value();
+    auto index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "index");
     auto output_key = duckdb_get_map_key(value, index);
     if (!output_key) {
       throw Napi::Error::New(env, "Failed to get map key");
@@ -5080,7 +5079,7 @@ private:
   Napi::Value get_map_value(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto value = GetValueFromExternal(env, info[0]);
-    auto index = info[1].As<Napi::Number>().Uint32Value();
+    auto index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "index");
     auto output_value = duckdb_get_map_value(value, index);
     if (!output_value) {
       throw Napi::Error::New(env, "Failed to get map value");
@@ -5119,7 +5118,7 @@ private:
   Napi::Value get_list_child(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto value = GetValueFromExternal(env, info[0]);
-    auto index = info[1].As<Napi::Number>().Uint32Value();
+    auto index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "index");
     auto output_value = duckdb_get_list_child(value, index);
     if (!output_value) {
       throw Napi::Error::New(env, "Failed to get list child");
@@ -5154,7 +5153,7 @@ private:
   Napi::Value get_struct_child(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto value = GetValueFromExternal(env, info[0]);
-    auto index = info[1].As<Napi::Number>().Uint32Value();
+    auto index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "index");
     auto output_value = duckdb_get_struct_child(value, index);
     if (!output_value) {
       throw Napi::Error::New(env, "Failed to get struct child");
@@ -5246,7 +5245,7 @@ private:
   Napi::Value create_vector(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto logical_type = GetLogicalTypeFromExternal(env, info[0]);
-    auto capacity = info[1].As<Napi::Number>().Uint32Value();
+    auto capacity = GetUInt32FromNumber(env, info[1].As<Napi::Number>(), "capacity");
     auto vector = duckdb_create_vector(logical_type, capacity);
     if (!vector) {
       throw Napi::Error::New(env, "Failed to create vector");
@@ -5272,7 +5271,7 @@ private:
   Napi::Value vector_get_data(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto vector_holder_ptr = GetVectorHolderFromExternal(env, info[0]);
-    auto byte_count = info[1].As<Napi::Number>().Uint32Value();
+    auto byte_count = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "byte_count");
     CheckByteRangeInBounds(env, 0, byte_count, GetVectorDataByteCapacity(*vector_holder_ptr),
       "Vector data range out of bounds");
     void *data = duckdb_vector_get_data(vector_holder_ptr->vector);
@@ -5284,7 +5283,7 @@ private:
   Napi::Value vector_get_validity(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto vector_holder_ptr = GetVectorHolderFromExternal(env, info[0]);
-    auto byte_count = info[1].As<Napi::Number>().Uint32Value();
+    auto byte_count = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "byte_count");
     CheckByteRangeInBounds(env, 0, byte_count, GetVectorValidityByteCapacity(*vector_holder_ptr),
       "Vector validity range out of bounds");
     uint64_t *data = duckdb_vector_get_validity(vector_holder_ptr->vector);
@@ -5307,7 +5306,7 @@ private:
   // function vector_assign_string_element(vector: Vector, index: number, str: string): void
   Napi::Value vector_assign_string_element(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto index = info[1].As<Napi::Number>().Uint32Value();
+    auto index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "index");
     auto vector = GetStringVectorRowFromExternal(env, info[0], index);
     std::string str = info[2].As<Napi::String>();
     auto size = str.size();
@@ -5320,7 +5319,7 @@ private:
   // function vector_assign_string_element_len(vector: Vector, index: number, data: Uint8Array): void
   Napi::Value vector_assign_string_element_len(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto index = info[1].As<Napi::Number>().Uint32Value();
+    auto index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "index");
     auto vector = GetStringVectorRowFromExternal(env, info[0], index);
     auto array = info[2].As<Napi::Uint8Array>();
     auto data = reinterpret_cast<const char *>(array.Data());
@@ -5355,7 +5354,7 @@ private:
   Napi::Value list_vector_set_size(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto vector = GetVectorFromExternal(env, info[0]);
-    auto size = info[1].As<Napi::Number>().Uint32Value();
+    auto size = GetUInt32FromNumber(env, info[1].As<Napi::Number>(), "size");
     auto old_size = duckdb_list_vector_get_size(vector);
     duckdb_list_vector_set_size(vector, size);
     // Rows the child gains are uninitialized.
@@ -5368,7 +5367,7 @@ private:
   Napi::Value list_vector_reserve(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto vector = GetVectorFromExternal(env, info[0]);
-    auto required_capacity = info[1].As<Napi::Number>().Uint32Value();
+    auto required_capacity = GetUInt32FromNumber(env, info[1].As<Napi::Number>(), "required_capacity");
     duckdb_list_vector_reserve(vector, required_capacity);
     return env.Undefined();
   }
@@ -5378,7 +5377,7 @@ private:
   Napi::Value struct_vector_get_child(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto vector_holder_ptr = GetVectorHolderFromExternal(env, info[0]);
-    auto index = info[1].As<Napi::Number>().Uint32Value();
+    auto index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "index");
     CheckIndexInRange(env, index, vector_holder_ptr->struct_child_count, "struct entry");
     auto child = duckdb_struct_vector_get_child(vector_holder_ptr->vector, index);
     return CreateExternalForChildVector(env, child, *vector_holder_ptr, ChildVectorKind::Struct);
@@ -5428,7 +5427,7 @@ private:
   // function validity_row_is_valid(validity: Uint8Array | null, row_index: number): boolean
   Napi::Value validity_row_is_valid(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto row_index = info[1].As<Napi::Number>().Uint32Value();
+    auto row_index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "row_index");
     // Unlike the setters, this one takes a null mask, meaning every row is
     // valid. There is no buffer then, so nothing to bound.
     uint64_t *validity = nullptr;
@@ -5446,7 +5445,7 @@ private:
   Napi::Value validity_set_row_validity(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto mask = info[0].As<Napi::Uint8Array>();
-    auto row_index = info[1].As<Napi::Number>().Uint32Value();
+    auto row_index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "row_index");
     auto valid = info[2].As<Napi::Boolean>();
     CheckValidityRowInRange(env, mask, row_index);
     auto validity = reinterpret_cast<uint64_t*>(mask.Data());
@@ -5459,7 +5458,7 @@ private:
   Napi::Value validity_set_row_invalid(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto mask = info[0].As<Napi::Uint8Array>();
-    auto row_index = info[1].As<Napi::Number>().Uint32Value();
+    auto row_index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "row_index");
     CheckValidityRowInRange(env, mask, row_index);
     auto validity = reinterpret_cast<uint64_t*>(mask.Data());
     duckdb_validity_set_row_invalid(validity, row_index);
@@ -5471,7 +5470,7 @@ private:
   Napi::Value validity_set_row_valid(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto mask = info[0].As<Napi::Uint8Array>();
-    auto row_index = info[1].As<Napi::Number>().Uint32Value();
+    auto row_index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "row_index");
     CheckValidityRowInRange(env, mask, row_index);
     auto validity = reinterpret_cast<uint64_t*>(mask.Data());
     duckdb_validity_set_row_valid(validity, row_index);
@@ -5491,7 +5490,7 @@ private:
   // function vector_get_string_data(vector: Vector, row_index: number): Uint8Array | null
   Napi::Value vector_get_string_data(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto row_index = info[1].As<Napi::Number>().Uint32Value();
+    auto row_index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "row_index");
     auto vector = GetStringVectorRowFromExternal(env, info[0], row_index);
     // A NULL row's string_t may never have been written.
     auto validity = duckdb_vector_get_validity(vector);
@@ -5508,10 +5507,10 @@ private:
   Napi::Value copy_data_to_vector(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto target_vector_holder_ptr = GetVectorHolderFromExternal(env, info[0]);
-    auto target_byte_offset = info[1].As<Napi::Number>().Uint32Value();
+    auto target_byte_offset = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "target_byte_offset");
     auto source_buffer = info[2].As<Napi::ArrayBuffer>();
-    auto source_byte_offset = info[3].As<Napi::Number>().Uint32Value();
-    auto source_byte_count = info[4].As<Napi::Number>().Uint32Value();
+    auto source_byte_offset = GetNonNegativeSafeIntegerFromNumber(env, info[3].As<Napi::Number>(), "source_byte_offset");
+    auto source_byte_count = GetNonNegativeSafeIntegerFromNumber(env, info[4].As<Napi::Number>(), "source_byte_count");
     CheckByteRangeInBounds(env, source_byte_offset, source_byte_count, source_buffer.ByteLength(),
       "Source data range out of bounds");
     CheckByteRangeInBounds(env, target_byte_offset, source_byte_count, GetVectorDataByteCapacity(*target_vector_holder_ptr),
@@ -5527,10 +5526,10 @@ private:
   Napi::Value copy_data_to_vector_validity(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto target_vector_holder_ptr = GetVectorHolderFromExternal(env, info[0]);
-    auto target_byte_offset = info[1].As<Napi::Number>().Uint32Value();
+    auto target_byte_offset = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "target_byte_offset");
     auto source_buffer = info[2].As<Napi::ArrayBuffer>();
-    auto source_byte_offset = info[3].As<Napi::Number>().Uint32Value();
-    auto source_byte_count = info[4].As<Napi::Number>().Uint32Value();
+    auto source_byte_offset = GetNonNegativeSafeIntegerFromNumber(env, info[3].As<Napi::Number>(), "source_byte_offset");
+    auto source_byte_count = GetNonNegativeSafeIntegerFromNumber(env, info[4].As<Napi::Number>(), "source_byte_count");
     CheckByteRangeInBounds(env, source_byte_offset, source_byte_count, source_buffer.ByteLength(),
       "Source data range out of bounds");
     CheckByteRangeInBounds(env, target_byte_offset, source_byte_count, GetVectorValidityByteCapacity(*target_vector_holder_ptr),

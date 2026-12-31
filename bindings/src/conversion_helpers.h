@@ -114,19 +114,27 @@ inline void ThrowErrorData(Napi::Env env, duckdb_error_data error_data, const ch
 
 // Napi's Int32Value and Uint32Value implement the JS ToInt32 and ToUint32
 // operations, which wrap out-of-range values modulo 2^32 and truncate fractional
-// ones. Using them for data values would silently store something other than what
-// the caller supplied, so convert through these instead, which reject any input
-// that doesn't fit exactly. (The BigInt conversions below reject in the same way,
-// via their lossless flags.) The struct-from-object converters pass a value_name so
-// the error names the offending field, as "micros out of int64 range" already does.
+// ones; Int64Value truncates and clamps. Using them would silently store a value,
+// or address a row, other than the one the caller supplied, so convert through
+// these instead, which throw a RangeError for any input that doesn't fit exactly.
+// (The 64-bit BigInt conversions below reject in the same way, via their lossless
+// flags.) The value_name names the offending argument or field in the error, as "micros
+// out of int64 range" already does.
+//
+// For an idx_t argument:
+// - Use GetNonNegativeSafeIntegerFromNumber for a position (an index, byte
+//   offset or byte count) that is bounds-checked, here or by the C API, before
+//   it is used, and for a value the C API only stores.
+// - Use GetUInt32FromNumber for a size or capacity that the C API multiplies by
+//   a row width to allocate, since it doesn't check that for overflow.
 inline double GetIntegerInRangeFromNumber(Napi::Env env, Napi::Number number, double min, double max,
                                           const char *range_name, const char *value_name) {
   auto value = number.DoubleValue();
   if (!std::isfinite(value) || value != std::trunc(value)) {
-    throw Napi::Error::New(env, std::string(value_name) + " is not an integer");
+    throw Napi::RangeError::New(env, std::string(value_name) + " is not an integer");
   }
   if (value < min || value > max) {
-    throw Napi::Error::New(env, std::string(value_name) + " out of " + range_name + " range");
+    throw Napi::RangeError::New(env, std::string(value_name) + " out of " + range_name + " range");
   }
   return value;
 }
@@ -160,6 +168,29 @@ inline uint16_t GetUInt16FromNumber(Napi::Env env, Napi::Number number, const ch
 
 inline uint32_t GetUInt32FromNumber(Napi::Env env, Napi::Number number, const char *value_name = "number") {
   return GetIntegerFromNumber<uint32_t>(env, number, "uint32", value_name);
+}
+
+// 2^53 - 1, JS's Number.MAX_SAFE_INTEGER. Above it, a number may already have
+// been rounded from the integer the caller wrote.
+constexpr double MaxSafeInteger = 9007199254740991.0;
+
+inline uint64_t GetNonNegativeSafeIntegerFromNumber(Napi::Env env, Napi::Number number,
+                                                    const char *value_name = "number") {
+  return static_cast<uint64_t>(
+    GetIntegerInRangeFromNumber(env, number, 0, MaxSafeInteger, "non-negative safe integer", value_name));
+}
+
+// The parts of a TIME WITH TIME ZONE: up to 24:00:00, and up to 15:59:59 either
+// side of UTC. DuckDB packs them into 40 and 24 bits without checking that they
+// fit, so one out of range would change the other.
+inline int64_t GetTimeTZMicrosFromNumber(Napi::Env env, Napi::Number number, const char *value_name) {
+  return static_cast<int64_t>(
+    GetIntegerInRangeFromNumber(env, number, 0, 86400000000.0, "TIME WITH TIME ZONE", value_name));
+}
+
+inline int32_t GetTimeTZOffsetFromNumber(Napi::Env env, Napi::Number number, const char *value_name) {
+  return static_cast<int32_t>(
+    GetIntegerInRangeFromNumber(env, number, -57599, 57599, "TIME WITH TIME ZONE", value_name));
 }
 
 // Conversion betweeen structs and objects
