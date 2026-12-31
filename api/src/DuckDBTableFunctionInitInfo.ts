@@ -44,6 +44,10 @@ export class DuckDBTableFunctionInitInfo {
   public setInitData(initData: object) {
     duckdb.init_set_init_data(this.init_info, initData);
   }
+  /**
+   * Sets how many threads can run the function at once. Throws a RangeError
+   * unless it is an integer from 0 to 4294967295.
+   */
   public setMaxThreads(maxThreads: number) {
     duckdb.init_set_max_threads(this.init_info, maxThreads);
   }
