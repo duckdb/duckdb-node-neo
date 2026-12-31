@@ -101,6 +101,7 @@ describe('toString of nested values', () => {
     [`map(['a=b'], ['c=d'])`, 'MAP(VARCHAR, VARCHAR)', `{'a=b'='c=d'}`],
     [`row(1, 'a')`, 'TUPLE(INTEGER, VARCHAR)', `(1, 'a')`],
     [`array_value('it''s')`, 'VARCHAR[1]', `['it\\'s']`],
+    [`[array_value(1, 2)]`, 'INTEGER[2][]', '[[1, 2]]'],
     [
       `[{'m': map([[1]], [DATE '2020-01-02'])}]`,
       'STRUCT(m MAP(INTEGER[], DATE))[]',
@@ -151,8 +152,8 @@ describe('toString of nested values', () => {
         `select * exclude ("union", geometry) from test_all_types() limit 0`,
       );
       for (const name of columns.columnNames()) {
-        // The minimum TIMESTAMPTZ is out of range when it is cast back in some
-        // time zones.
+        // The minimum TIMESTAMPTZ is out of range when it is cast back with a
+        // negative offset, as set above. With a positive one, the maximum is.
         const where =
           name === 'timestamp_tz'
             ? `where timestamp_tz is distinct from

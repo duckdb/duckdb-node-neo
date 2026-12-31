@@ -1078,7 +1078,7 @@ with the type, some values can't be fully read back:
 | GEOMETRY | The text is escaped WKB, which can't be cast directly to GEOMETRY. Cast through BLOB instead: `text::BLOB[]::GEOMETRY[]`. |
 | JSON in a LIST | DuckDB reads text cast to `JSON[]` as one JSON document, so the cast fails. Cast through VARCHAR instead: `text::VARCHAR[]::JSON[]`. |
 | Empty tuple | It is read from DuckDB as an empty struct, so its text is `{}`. |
-| TIMESTAMPTZ | The minimum value is out of range when cast back in some time zones. |
+| TIMESTAMPTZ | The minimum and maximum values can be out of range when cast back, depending on the timezone offset. |
 
 ### Displaying Timezones
 
