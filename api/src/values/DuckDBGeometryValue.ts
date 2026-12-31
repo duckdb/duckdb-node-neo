@@ -1,4 +1,4 @@
-import { bytesFromString } from '../conversion/bytesFromString';
+import { bytesFromBlobString } from '../conversion/bytesFromBlobString';
 import { stringFromBlob } from '../conversion/stringFromBlob';
 
 export class DuckDBGeometryValue {
@@ -15,9 +15,12 @@ export class DuckDBGeometryValue {
     return stringFromBlob(this.bytes);
   }
 
-  /** Takes WKB in string form matching DuckDB's BLOB-to-VARCHAR. */
+  /**
+   * Takes WKB in string form matching DuckDB's BLOB-to-VARCHAR. Throws on a
+   * string DuckDB cannot cast to BLOB.
+   */
   public static fromString(str: string): DuckDBGeometryValue {
-    return new DuckDBGeometryValue(Buffer.from(bytesFromString(str)));
+    return new DuckDBGeometryValue(Buffer.from(bytesFromBlobString(str)));
   }
 }
 
