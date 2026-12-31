@@ -126,6 +126,54 @@ describe('table functions', () => {
     });
   });
 
+  test('table function (cardinality)', async () => {
+    await withConnection(async (connection) => {
+      let cardinality = 0;
+      let isExact = false;
+      connection.registerTableFunction(
+        counterFunction({
+          bindFunction: (info) => {
+            info.addResultColumn('my_column', VARCHAR);
+            info.setBindData({ rowCount: 3 });
+            info.setCardinality(cardinality, isExact);
+          },
+        }),
+      );
+      const explain = async () => {
+        const reader = await connection.runAndReadAll(
+          'explain select * from my_func()',
+        );
+        return String(reader.getRows()[0][1]);
+      };
+
+      // An estimate is rounded down.
+      cardinality = 1000 / 3;
+      expect(await explain()).toContain('~333 rows');
+      for (const input of [2 ** 53, 1e18, 1e30]) {
+        cardinality = input;
+        expect(await explain(), `${input}`).toContain('~9,007,199,254,740,991 rows');
+      }
+      for (const input of [-0.5, -1, NaN, Infinity]) {
+        cardinality = input;
+        await expect(explain(), `${input}`).rejects.toThrow(/^Binder Error: cardinality /);
+      }
+      // Something other than a number isn't converted to one.
+      for (const input of [null, undefined, '12']) {
+        cardinality = input as unknown as number;
+        await expect(explain(), `${input}`).rejects.toThrow('A number was expected');
+      }
+
+      // An exact cardinality is not.
+      isExact = true;
+      cardinality = 333;
+      await expect(explain()).resolves.toBeDefined();
+      cardinality = 1000 / 3;
+      await expect(explain()).rejects.toThrow('cardinality is not an integer');
+      cardinality = 2 ** 53;
+      await expect(explain()).rejects.toThrow('cardinality out of non-negative safe integer range');
+    });
+  });
+
   test('table function (result columns read back in bind)', async () => {
     await withConnection(async (connection) => {
       const seen: string[] = [];

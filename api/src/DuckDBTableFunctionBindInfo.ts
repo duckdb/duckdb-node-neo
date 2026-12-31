@@ -76,7 +76,16 @@ export class DuckDBTableFunctionBindInfo {
   public setBindData(bindData: object) {
     duckdb.bind_set_bind_data(this.bind_info, bindData);
   }
+  /**
+   * Tells the optimizer how many rows the function returns. An estimate
+   * (`isExact` false) is rounded down to an integer, and to at most
+   * `Number.MAX_SAFE_INTEGER`; an exact cardinality must be such an integer
+   * already. Throws a RangeError if the result is negative or not finite.
+   */
   public setCardinality(cardinality: number, isExact: boolean) {
+    if (!isExact && Number.isFinite(cardinality)) {
+      cardinality = Math.min(Math.floor(cardinality), Number.MAX_SAFE_INTEGER);
+    }
     duckdb.bind_set_cardinality(this.bind_info, cardinality, isExact);
   }
   public setError(error: string) {
