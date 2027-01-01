@@ -513,6 +513,126 @@ suite('table functions', () => {
     });
   });
 
+  test('projected and output columns with and without projection pushdown', async () => {
+    await withConnection(async (connection) => {
+      // duckdb.h says that all columns are projected without pushdown. In fact
+      // unused ones can be left out either way, but less often without it. The
+      // output chunk is what always has every column then.
+      for (const { name, pushdown, direct, throughView } of [
+        {
+          name: 'without_pushdown',
+          pushdown: false,
+          direct: { projected: [1], outputColumnCount: 3 },
+          throughView: { projected: [0, 1, 2], outputColumnCount: 3 },
+        },
+        {
+          name: 'with_pushdown',
+          pushdown: true,
+          direct: { projected: [1], outputColumnCount: 1 },
+          throughView: { projected: [1], outputColumnCount: 1 },
+        },
+      ]) {
+        let projected: number[] | undefined;
+        let outputColumnCount: number | undefined;
+        const table_function = duckdb.create_table_function();
+        duckdb.table_function_set_name(table_function, name);
+        duckdb.table_function_supports_projection_pushdown(table_function, pushdown);
+        duckdb.table_function_set_bind(table_function, (info) => {
+          const varchar_type = duckdb.create_logical_type(duckdb.Type.VARCHAR);
+          duckdb.bind_add_result_column(info, 'a', varchar_type);
+          duckdb.bind_add_result_column(info, 'b', varchar_type);
+          duckdb.bind_add_result_column(info, 'c', varchar_type);
+        });
+        duckdb.table_function_set_init(table_function, (info) => {
+          projected = [];
+          for (let i = 0; i < duckdb.init_get_column_count(info); i++) {
+            projected.push(duckdb.init_get_column_index(info, i));
+          }
+        });
+        duckdb.table_function_set_function(table_function, (_info, output) => {
+          outputColumnCount = duckdb.data_chunk_get_column_count(output);
+          duckdb.data_chunk_set_size(output, 0);
+        });
+        duckdb.register_table_function(connection, table_function);
+        duckdb.destroy_table_function_sync(table_function);
+
+        await duckdb.query(connection, `select b from ${name}()`);
+        expect({ projected, outputColumnCount }, name).toStrictEqual(direct);
+
+        await duckdb.query(connection, `create view ${name}_view as select * from ${name}()`);
+        projected = undefined;
+        outputColumnCount = undefined;
+        await duckdb.query(connection, `select b from ${name}_view`);
+        expect({ projected, outputColumnCount }, `${name}_view`).toStrictEqual(throughView);
+      }
+    });
+  });
+
+  test('a column index past the end is refused', async () => {
+    await withConnection(async (connection) => {
+      const columnIndex = (info: duckdb.TableFunctionInitInfo, index: number) => {
+        try {
+          return duckdb.init_get_column_index(info, index);
+        } catch (e) {
+          return e;
+        }
+      };
+      for (const { name, pushdown, sql, count, last } of [
+        { name: 'all_columns', pushdown: false, sql: 'select * from all_columns()', count: 3, last: 2 },
+        { name: 'one_column', pushdown: true, sql: 'select b from one_column()', count: 1, last: 1 },
+      ]) {
+        const seen: unknown[] = [];
+        const init = (info: duckdb.TableFunctionInitInfo) => {
+          seen.push(
+            duckdb.init_get_column_count(info),
+            columnIndex(info, count - 1),
+            columnIndex(info, count),
+            columnIndex(info, count + 1),
+          );
+        };
+        const table_function = duckdb.create_table_function();
+        duckdb.table_function_set_name(table_function, name);
+        duckdb.table_function_supports_projection_pushdown(table_function, pushdown);
+        duckdb.table_function_set_bind(table_function, (info) => {
+          const varchar_type = duckdb.create_logical_type(duckdb.Type.VARCHAR);
+          duckdb.bind_add_result_column(info, 'a', varchar_type);
+          duckdb.bind_add_result_column(info, 'b', varchar_type);
+          duckdb.bind_add_result_column(info, 'c', varchar_type);
+        });
+        duckdb.table_function_set_init(table_function, init);
+        duckdb.table_function_set_local_init(table_function, init);
+        duckdb.table_function_set_function(table_function, (_info, output) => {
+          duckdb.data_chunk_set_size(output, 0);
+        });
+        duckdb.register_table_function(connection, table_function);
+        duckdb.destroy_table_function_sync(table_function);
+
+        await duckdb.query(connection, sql);
+        const expected = [
+          count,
+          last,
+          new RangeError(`column index ${count} is out of range (count: ${count})`),
+          new RangeError(`column index ${count + 1} is out of range (count: ${count})`),
+        ];
+        // Once from init and once from local init.
+        expect(seen).toStrictEqual([...expected, ...expected]);
+      }
+    });
+  });
+
+  test('error handling (column index past the end in init func)', async () => {
+    await withConnection(async (connection) => {
+      registerFunction(connection, {
+        initFunction: (info) => {
+          duckdb.init_get_column_index(info, 1);
+        },
+      });
+      await expect(
+        duckdb.query(connection, 'select * from my_func()'),
+      ).rejects.toThrow('column index 1 is out of range (count: 1)');
+    });
+  });
+
   test('max threads can be set from init', async () => {
     await withConnection(async (connection) => {
       registerFunction(connection, {

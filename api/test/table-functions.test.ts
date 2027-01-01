@@ -272,6 +272,56 @@ describe('table functions', () => {
     });
   });
 
+  test('table function (column index past the end)', async () => {
+    await withConnection(async (connection) => {
+      for (const { name, supportsProjectionPushdown, columns, count, last } of [
+        {
+          name: 'all_columns',
+          supportsProjectionPushdown: false,
+          columns: '*',
+          count: 3,
+          last: 2,
+        },
+        {
+          name: 'one_column',
+          supportsProjectionPushdown: true,
+          columns: 'b',
+          count: 1,
+          last: 1,
+        },
+      ]) {
+        let requested = count - 1;
+        let lastIndex: number | undefined;
+        connection.registerTableFunction(
+          counterFunction({
+            name,
+            supportsProjectionPushdown,
+            bindFunction: (info) => {
+              info.addResultColumn('a', VARCHAR);
+              info.addResultColumn('b', VARCHAR);
+              info.addResultColumn('c', VARCHAR);
+            },
+            initFunction: (info) => {
+              assert.equal(info.columnCount, count);
+              lastIndex = info.getColumnIndex(requested);
+            },
+            mainFunction: (_info, output) => {
+              output.rowCount = 0;
+            },
+          }),
+        );
+        const sql = `select ${columns} from ${name}()`;
+        await connection.runAndReadAll(sql);
+        assert.equal(lastIndex, last);
+        for (requested of [count, count + 1]) {
+          await expect(connection.runAndReadAll(sql)).rejects.toThrow(
+            `column index ${requested} is out of range (count: ${count})`,
+          );
+        }
+      }
+    });
+  });
+
   test('table function (multiple chunks)', async () => {
     await withConnection(async (connection) => {
       const rowCount = 5000;

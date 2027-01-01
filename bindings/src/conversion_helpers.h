@@ -31,10 +31,11 @@ inline Napi::Reference<Napi::Value> MakeValueRef(Napi::Value value) {
 // across the C boundary, which is only catchable while the runtimes match.
 // Those need CheckIndexInRange before the call.
 //
-// So do the two whose sentinel is ambiguous: duckdb_prepared_statement_column_type
+// So do the three whose sentinel is ambiguous: duckdb_prepared_statement_column_type
 // and duckdb_param_type document INVALID for an out-of-range index, but also
 // return it for a column whose type is still ambiguous and for a parameter
-// that is not yet bound.
+// that is not yet bound. duckdb_init_get_column_index returns 0, which is also
+// the first result column.
 //
 // Parameters are numbered from one; columns and entries from zero.
 
