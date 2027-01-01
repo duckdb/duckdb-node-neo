@@ -3109,6 +3109,7 @@ private:
     auto prepared_statement = GetPreparedStatementToBindFromExternal(env, info[0]);
     auto index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "index");
     auto value = GetDecimalFromObject(env, info[2].As<Napi::Object>());
+    CheckDecimalInRange(env, value);
     if (duckdb_bind_decimal(prepared_statement, index, value)) {
       ThrowBindError(env, prepared_statement, "decimal");
     }
@@ -4516,6 +4517,7 @@ private:
     auto env = info.Env();
     auto decimal_obj = info[0].As<Napi::Object>();
     auto decimal = GetDecimalFromObject(env, decimal_obj);
+    CheckDecimalInRange(env, decimal);
     auto value = duckdb_create_decimal(decimal);
     return CreateExternalForValue(env, value);
   }

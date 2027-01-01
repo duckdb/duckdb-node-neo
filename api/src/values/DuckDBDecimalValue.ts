@@ -30,8 +30,18 @@ export class DuckDBDecimalValue implements Decimal {
     return duckdb.decimal_to_double(this);
   }
 
+  /**
+   * Returns the number rounded to the given scale.
+   *
+   * Throws a `RangeError` if the result doesn't fit the width, if the number is
+   * not finite, or if the width or scale is invalid.
+   */
   public static fromDouble(double: number, width: number, scale: number): DuckDBDecimalValue {
     const decimal = duckdb.double_to_decimal(double, width, scale);
+    // DuckDB reports a failed conversion as a width of zero.
+    if (decimal.width === 0) {
+      throw new RangeError(`${double} can't be converted to DECIMAL(${width}, ${scale})`);
+    }
     return new DuckDBDecimalValue(decimal.value, decimal.width, decimal.scale);
   }
 }

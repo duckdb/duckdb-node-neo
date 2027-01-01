@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <limits>
 #include <string>
+#include <vector>
 
 // Napi helpers
 
@@ -391,7 +392,7 @@ inline duckdb_hugeint GetHugeIntFromBigInt(Napi::Env env, Napi::BigInt bigint) {
   uint64_t words[2];
   bigint.ToWords(&sign_bit, &word_count, words);
   if (word_count > 2) {
-    throw Napi::Error::New(env, "bigint out of hugeint range");
+    throw Napi::RangeError::New(env, "bigint out of hugeint range");
   }
   bool carry = false;
   uint64_t lower;
@@ -420,31 +421,23 @@ inline duckdb_hugeint GetHugeIntFromBigInt(Napi::Env env, Napi::BigInt bigint) {
       upper = 0;
     }
   }
+  // Two words hold magnitudes up to 2^128 - 1. One too large for a hugeint
+  // changes sign when converted to two's complement.
+  if ((int64_t(upper) < 0) != (sign_bit != 0)) {
+    throw Napi::RangeError::New(env, "bigint out of hugeint range");
+  }
   return { lower, int64_t(upper) };
 }
 
 inline Napi::BigInt MakeBigIntFromHugeInt(Napi::Env env, duckdb_hugeint hugeint) {
   int sign_bit = hugeint.upper < 0 ? 1 : 0;
-  size_t word_count = hugeint.upper == -1 ? 1 : 2;
-  uint64_t words[2];
-  bool carry = false;
-  words[0] = hugeint.lower;
+  // Negate in unsigned arithmetic, where the magnitude of the minimum fits.
+  uint64_t words[2] = { hugeint.lower, uint64_t(hugeint.upper) };
   if (sign_bit) {
-    words[0] = ~(words[0] - 1);
-    carry = words[0] == 0;
+    words[0] = ~words[0] + 1;
+    words[1] = ~words[1] + (words[0] == 0 ? 1 : 0);
   }
-  if (word_count > 1) {
-    words[1] = hugeint.upper;
-    if (sign_bit) {
-      if (carry) {
-        words[1] -= 1;
-      }
-      words[1] = ~words[1];
-    }
-  } else {
-    words[1] = 0;
-  }
-  return Napi::BigInt::New(env, sign_bit, word_count, words);
+  return Napi::BigInt::New(env, sign_bit, 2, words);
 }
 
 inline duckdb_uhugeint GetUHugeIntFromBigInt(Napi::Env env, Napi::BigInt bigint) {
@@ -469,36 +462,35 @@ inline Napi::BigInt MakeBigIntFromUHugeInt(Napi::Env env, duckdb_uhugeint uhugei
   return Napi::BigInt::New(env, sign_bit, word_count, words);
 }
 
+// Returns the magnitude in the form DuckDB stores and compares: big-endian, with
+// no leading zero bytes, and one zero byte for zero. Free data with duckdb_free.
 inline duckdb_bignum GetBigNumFromBigInt(Napi::Env env, Napi::BigInt bigint) {
-  int sign_bit;
+  int sign_bit = 0;
   size_t word_count = bigint.WordCount();
-  size_t byte_count = word_count * 8;
-  uint64_t *words = static_cast<uint64_t*>(duckdb_malloc(byte_count));
-  bigint.ToWords(&sign_bit, &word_count, words);
-  uint8_t *data = reinterpret_cast<uint8_t*>(words);
-  idx_t size = byte_count;
-  bool is_negative = bool(sign_bit);
-  // convert little-endian to big-endian
-  for (size_t i = 0; i < size/2; i++) {
-    auto tmp = data[i];
-    data[i] = data[size - 1 - i];
-    data[size - 1 - i] = tmp;
+  // Zero has no words.
+  std::vector<uint64_t> words(word_count > 0 ? word_count : 1);
+  if (word_count > 0) {
+    bigint.ToWords(&sign_bit, &word_count, words.data());
   }
-  return { data, size, is_negative };
+  auto byte_at = [&words](size_t i) { return static_cast<uint8_t>(words[i / 8] >> (8 * (i % 8))); };
+  size_t size = words.size() * 8;
+  while (size > 1 && byte_at(size - 1) == 0) {
+    size--;
+  }
+  uint8_t *data = static_cast<uint8_t*>(duckdb_malloc(size));
+  for (size_t i = 0; i < size; i++) {
+    data[size - 1 - i] = byte_at(i);
+  }
+  return { data, size, bool(sign_bit) };
 }
 
 inline Napi::BigInt MakeBigIntFromBigNum(Napi::Env env, duckdb_bignum bignum) {
-  int sign_bit = bignum.is_negative ? 1 : 0;
-  size_t word_count = bignum.size / 8;
-  uint8_t *data = static_cast<uint8_t*>(duckdb_malloc(bignum.size));
-  // convert big-endian to little-endian
+  // The size is in bytes, and needn't be a whole number of words.
+  std::vector<uint64_t> words(bignum.size / 8 + 1);
   for (size_t i = 0; i < bignum.size; i++) {
-    data[i] = bignum.data[bignum.size - 1 - i];
+    words[i / 8] |= static_cast<uint64_t>(bignum.data[bignum.size - 1 - i]) << (8 * (i % 8));
   }
-  uint64_t *words = reinterpret_cast<uint64_t*>(data);
-  auto bigint = Napi::BigInt::New(env, sign_bit, word_count, words);
-  duckdb_free(data);
-  return bigint;
+  return Napi::BigInt::New(env, bignum.is_negative ? 1 : 0, words.size(), words.data());
 }
 
 inline Napi::Object MakeDecimalObject(Napi::Env env, duckdb_decimal decimal) {
@@ -514,4 +506,36 @@ inline duckdb_decimal GetDecimalFromObject(Napi::Env env, Napi::Object decimal_o
   uint8_t scale = GetUInt8FromNumber(env, decimal_obj.Get("scale").As<Napi::Number>(), "scale");
   auto value = GetHugeIntFromBigInt(env, decimal_obj.Get("value").As<Napi::BigInt>());
   return { width, scale, value };
+}
+
+// Call before handing a decimal to DuckDB to store. It doesn't check them: a
+// value too big for the width is stored as it is or wraps around, and reading
+// one with an invalid width or scale can crash.
+inline void CheckDecimalInRange(Napi::Env env, duckdb_decimal decimal) {
+  constexpr uint8_t max_width = 38;
+  if (decimal.width < 1 || decimal.width > max_width) {
+    throw Napi::RangeError::New(env, "width out of DECIMAL range");
+  }
+  if (decimal.scale > decimal.width) {
+    throw Napi::RangeError::New(env, "scale out of DECIMAL(" + std::to_string(decimal.width) + ") range");
+  }
+  uint64_t lower = decimal.value.lower;
+  uint64_t upper = uint64_t(decimal.value.upper);
+  if (decimal.value.upper < 0) {
+    lower = ~lower + 1;
+    upper = ~upper + (lower == 0 ? 1 : 0);
+  }
+  // 10^width, which is less than 2^127. Each step adds 8 and 2 times the last.
+  uint64_t limit_lower = 1;
+  uint64_t limit_upper = 0;
+  for (uint8_t i = 0; i < decimal.width; i++) {
+    uint64_t lower_times_8 = limit_lower << 3;
+    uint64_t upper_times_10 = (limit_upper << 3 | limit_lower >> 61) + (limit_upper << 1 | limit_lower >> 63);
+    limit_lower = lower_times_8 + (limit_lower << 1);
+    limit_upper = upper_times_10 + (limit_lower < lower_times_8 ? 1 : 0);
+  }
+  if (upper > limit_upper || (upper == limit_upper && lower >= limit_lower)) {
+    throw Napi::RangeError::New(env, "value out of DECIMAL(" + std::to_string(decimal.width) + ", " +
+      std::to_string(decimal.scale) + ") range");
+  }
 }

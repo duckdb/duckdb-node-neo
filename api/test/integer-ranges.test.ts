@@ -1,6 +1,7 @@
 import { assert, describe, expect, test } from 'vitest';
 import {
   BIGINT,
+  DECIMAL,
   DuckDBDataChunk,
   DuckDBType,
   DuckDBValue,
@@ -13,6 +14,9 @@ import {
   UINTEGER,
   USMALLINT,
   UTINYINT,
+  VARIANT,
+  decimalValue,
+  variantValue,
 } from '../src';
 import { withConnection } from './util/testHelpers';
 
@@ -117,6 +121,56 @@ describe('vector setItem range checks', () => {
     });
   }
 
+  // One width for each storage size, which holds more than the width allows,
+  // and the largest width for each.
+  for (const width of [3, 4, 8, 9, 17, 18, 37, 38]) {
+    test(`DECIMAL(${width}, 1)`, () => {
+      const type = DECIMAL(width, 1);
+      const max = 10n ** BigInt(width) - 1n;
+      const chunk = chunkFor(type);
+      const vector = chunk.getColumnVector(0);
+      const ends = [
+        decimalValue(-max, width, 1),
+        decimalValue(max, width, 1),
+      ];
+      ends.forEach((value, index) => vector.setItem(index, value));
+      for (const value of [max + 1n, -max - 1n]) {
+        const write = () => vector.setItem(0, decimalValue(value, width, 1));
+        expect(write).toThrowError(RangeError);
+        expect(write).toThrowError(`value out of DECIMAL(${width}, 1) range`);
+      }
+      assert.deepEqual([vector.getItem(0), vector.getItem(1)], ends);
+    });
+  }
+
+  for (const width of [4, 9, 18, 38]) {
+    test(`DECIMAL(${width}, 2) with another scale`, () => {
+      const chunk = chunkFor(DECIMAL(width, 2));
+      const vector = chunk.getColumnVector(0);
+      vector.setItem(0, decimalValue(150n, width, 2));
+      for (const scale of [0, 1, 3]) {
+        const write = () => vector.setItem(0, decimalValue(15n, width, scale));
+        expect(write).toThrowError(RangeError);
+        expect(write).toThrowError(
+          `decimal has scale ${scale}, expected 2 for DECIMAL(${width}, 2)`
+        );
+      }
+      assert.deepEqual(vector.getItem(0), decimalValue(150n, width, 2));
+      // Only the scale has to match, not the width.
+      vector.setItem(0, decimalValue(15n, 3, 2));
+      assert.deepEqual(vector.getItem(0), decimalValue(15n, width, 2));
+    });
+  }
+
+  test('a DECIMAL in a VARIANT', () => {
+    const chunk = chunkFor(VARIANT);
+    const vector = chunk.getColumnVector(0);
+    const write = (value: bigint) =>
+      vector.setItem(0, variantValue(decimalValue(value, 3, 0), DECIMAL(3, 0)));
+    expect(() => write(1000n)).toThrowError('value out of DECIMAL(3, 0) range');
+    expect(() => write(999n)).not.toThrow();
+  });
+
   // Only the number-backed vectors can be handed a non-integer.
   for (const vectorCase of numberVectors) {
     describe(`${vectorCase.name} non-integers`, () => {
@@ -180,6 +234,88 @@ describe('appender and prepared statement range checks', () => {
       expect(() => prepared.bindValue(1, 2 ** 32 + 1, UINTEGER)).toThrowError(
         'number out of uint32 range'
       );
+    });
+  });
+
+  test('a decimal value too big for its width', async () => {
+    await withConnection(async (connection) => {
+      const tooBig = decimalValue(1000n, 3, 1);
+      const rangeError = 'value out of DECIMAL(3, 1) range';
+      await connection.run('create table t (v decimal(3, 1))');
+      const appender = await connection.createAppender('t');
+      expect(() => appender.appendDecimal(tooBig)).toThrowError(rangeError);
+      const prepared = await connection.prepare('select ? as v');
+      expect(() => prepared.bindDecimal(1, tooBig)).toThrowError(rangeError);
+      expect(() => prepared.bind([tooBig])).toThrowError(rangeError);
+    });
+  });
+
+  // See duckdb/duckdb-node-neo#635.
+  describe('HUGEINT', () => {
+    const min = -(2n ** 127n);
+    const max = 2n ** 127n - 1n;
+    const outOfRange = [
+      max + 1n,
+      min - 1n,
+      2n ** 128n - 1n,
+      -(2n ** 128n - 1n),
+    ];
+    const rangeError = 'bigint out of hugeint range';
+
+    test('appendHugeInt', async () => {
+      await withConnection(async (connection) => {
+        await connection.run('create table t (v hugeint)');
+        const appender = await connection.createAppender('t');
+        for (const input of outOfRange) {
+          expect(() => appender.appendHugeInt(input)).toThrowError(rangeError);
+        }
+        for (const input of [min, max]) {
+          appender.appendHugeInt(input);
+          appender.endRow();
+        }
+        appender.closeSync();
+        const reader = await connection.runAndReadAll('from t');
+        assert.deepEqual(reader.getRows(), [[min], [max]]);
+      });
+    });
+
+    test('bindHugeInt and bindValue', async () => {
+      await withConnection(async (connection) => {
+        const prepared = await connection.prepare('select ? as a, ? as b');
+        for (const input of outOfRange) {
+          expect(() => prepared.bindHugeInt(1, input)).toThrowError(rangeError);
+          expect(() => prepared.bindValue(1, input, HUGEINT)).toThrowError(
+            rangeError
+          );
+        }
+        prepared.bindHugeInt(1, min);
+        prepared.bindValue(2, max, HUGEINT);
+        const reader = await prepared.runAndReadAll();
+        assert.deepEqual(reader.getRows(), [[min, max]]);
+      });
+    });
+
+    test('a bigint with no type given', async () => {
+      await withConnection(async (connection) => {
+        for (const input of outOfRange) {
+          await expect(
+            connection.runAndReadAll('select ? as v', [input])
+          ).rejects.toThrowError(rangeError);
+        }
+        const reader = await connection.runAndReadAll(
+          'select ? as a, ? as b',
+          [min, max]
+        );
+        assert.deepEqual(reader.getRows(), [[min, max]]);
+      });
+    });
+
+    test('a decimal value', () => {
+      for (const input of outOfRange) {
+        expect(() => decimalValue(input, 38, 0).toDouble()).toThrowError(
+          rangeError
+        );
+      }
     });
   });
 });

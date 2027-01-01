@@ -766,6 +766,29 @@ describe('types', () => {
     assert.deepEqual(decimalValue(314159n, 6, 5).toDouble(), 3.14159);
   });
 
+  test('a number that does not fit a DECIMAL', () => {
+    assert.deepEqual(decimalValue(999.4, 3, 0), decimalValue(999n, 3, 0));
+    assert.deepEqual(decimalValue(0, 3, 0), decimalValue(0n, 3, 0));
+    for (const [value, width, scale] of [
+      [1000, 3, 0],
+      [-1000, 3, 0],
+      [999.5, 3, 0], // rounds to 1000
+      [100, 3, 1],
+      [NaN, 3, 0],
+      [Infinity, 3, 0],
+      [0, 0, 0],
+      [0, 39, 0],
+      [0, 3, 4],
+    ]) {
+      const convert = () => decimalValue(value, width, scale);
+      assert.throws(
+        convert,
+        RangeError,
+        `${value} can't be converted to DECIMAL(${width}, ${scale})`
+      );
+    }
+  });
+
   test('DuckDBGeometryType exposes the CRS from the logical type', async () => {
     // Direct construction: crs is preserved, and the cached `instance` is
     // only used when both alias and crs are absent.

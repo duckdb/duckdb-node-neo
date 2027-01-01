@@ -52,6 +52,9 @@ import {
   UUID,
   VARCHAR
 } from './utils/expectedLogicalTypes';
+import { data } from './utils/expectedVectors';
+import { expectResult } from './utils/expectResult';
+import { withConnection } from './utils/withConnection';
 
 suite('values', () => {
   test('bool', () => {
@@ -128,6 +131,56 @@ suite('values', () => {
     const bignum_value = duckdb.create_bignum(input);
     expectLogicalType(duckdb.get_value_type(bignum_value), BIGNUM);
     expect(duckdb.get_bignum(bignum_value)).toBe(input);
+  });
+  // Magnitudes that do and don't fill a whole number of 64-bit words.
+  const bignums = [
+    0n,
+    1n,
+    -1n,
+    255n,
+    256n,
+    -300n,
+    2n ** 56n,
+    2n ** 63n,
+    2n ** 64n - 1n,
+    -(2n ** 64n),
+    2n ** 80n,
+    -(2n ** 200n + 5n),
+  ];
+  test('bignum round-trip', () => {
+    for (const input of bignums) {
+      const value = duckdb.create_bignum(input);
+      expect(duckdb.get_bignum(value)).toBe(input);
+      expect(duckdb.get_varchar(value)).toBe(String(input));
+    }
+  });
+  test('a bignum equals the same value made in SQL', async () => {
+    await withConnection(async (connection) => {
+      const prepared = await duckdb.prepare(
+        connection,
+        'select (?::bignum = ?::varchar::bignum)::varchar'
+      );
+      for (const input of bignums) {
+        duckdb.bind_value(prepared, 1, duckdb.create_bignum(input));
+        duckdb.bind_varchar(prepared, 2, String(input));
+        const result = await duckdb.execute_prepared(prepared);
+        await expectResult(
+          result,
+          {
+            chunkCount: 1,
+            rowCount: 1,
+            columns: [
+              {
+                name: duckdb.column_name(result, 0),
+                logicalType: VARCHAR,
+              },
+            ],
+            chunks: [{ rowCount: 1, vectors: [data(16, [true], ['true'])] }],
+          },
+          prepared
+        );
+      }
+    });
   });
   test('decimal_4_1', () => {
     const input: Decimal = { width: 4, scale: 1, value: 9999n };
