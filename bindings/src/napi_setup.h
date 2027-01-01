@@ -9,3 +9,10 @@
 // aborting the process.
 #define NODE_API_SWALLOW_UNTHROWABLE_EXCEPTIONS
 #include "napi.h"
+
+// With version 10 or later, node-addon-api 8.8 aborts the process when JS throws
+// null or undefined into the addon: Error::Value looks up a property on the
+// thrown value, which leaves another exception pending.
+#if NAPI_VERSION >= 10
+#error "Before using Node-API 10 or later, check that JS throwing null or undefined can't abort the process"
+#endif
