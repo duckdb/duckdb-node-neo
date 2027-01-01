@@ -2,18 +2,29 @@
 
 #include "napi_setup.h"
 #include "duckdb.h"
+#include "finalizer_scope.h"
 #include "napi_ref_reaper.h"
 #include <condition_variable>
 #include <memory>
 #include <mutex>
 #include <string>
 
-// A JS function that DuckDB invokes from its own threads.
+// A JS function that DuckDB invokes, from any thread.
 //
-// DuckDB calls the bind and main callbacks of a scalar function -- and, for other
-// function families, init and local init as well -- on worker threads. JS can
-// only run on the JS thread, so each call is handed to a thread-safe function and
-// the calling DuckDB thread blocks until it has run.
+// DuckDB usually calls the bind and main callbacks of a scalar function -- and,
+// for other function families, init and local init as well -- on worker threads.
+// JS can only run on the JS thread, so each such call is handed to a thread-safe
+// function and the calling DuckDB thread blocks until it has run.
+//
+// Some bindings run DuckDB work on the JS thread itself, for example
+// pending_execute_task and appender_flush_sync. A callback reached from there
+// calls the JS function directly.
+//
+// Where JS can't run, which is in a finalizer and once the env is gone, the
+// callback reports an error to DuckDB without calling the JS function.
+//
+// While the JS thread runs DuckDB work, a call from another thread can't run
+// until that work returns. If the work waits for that call, both wait forever.
 //
 // Three lifetime rules are encoded here. Each of them was a bug before it was a
 // rule, and each fails silently until it doesn't, so new function families should
@@ -71,18 +82,25 @@ inline std::string GetThrownMessage(const Napi::Error &error) {
   return message;
 }
 
+// Calls the JS function, and reports what it throws through Traits::SetError.
+// Called on the JS thread, with a handle scope open.
 template <typename Traits>
-void DuckDBThreadCallbackDispatch(Napi::Env env, Napi::Function callback, std::nullptr_t *,
+void CallAndReportError(Napi::Env env, Napi::Function callback, const typename Traits::Payload &payload) {
+  try {
+    Traits::Call(env, callback, payload);
+  } catch (const Napi::Error &error) {
+    Traits::SetError(payload, GetThrownMessage(error).c_str());
+  }
+}
+
+template <typename Traits>
+void DuckDBThreadCallbackDispatch(Napi::Env env, Napi::Function callback, Napi::FunctionReference *,
                                   DuckDBThreadCallbackCall<Traits> *call) {
   // env is null when the thread-safe function is draining during teardown. The
   // JS function cannot run then, but the waiting DuckDB thread must still be
   // released, so the signalling below is unconditional.
   if (env != nullptr && callback != nullptr) {
-    try {
-      Traits::Call(env, callback, call->payload);
-    } catch (const Napi::Error &error) {
-      Traits::SetError(call->payload, GetThrownMessage(error).c_str());
-    }
+    CallAndReportError<Traits>(env, callback, call->payload);
   }
   {
     // Signal while still holding the lock. The waiting thread frees this call
@@ -99,7 +117,10 @@ class DuckDBThreadCallback {
 
 public:
 
-  using TSFN = Napi::TypedThreadSafeFunction<std::nullptr_t, DuckDBThreadCallbackCall<Traits>,
+  // Its context is a reference to its JS function, for calling that directly. Node
+  // finalizes the thread-safe function on the JS thread, which deletes the
+  // reference, also when the env tears down.
+  using TSFN = Napi::TypedThreadSafeFunction<Napi::FunctionReference, DuckDBThreadCallbackCall<Traits>,
                                              DuckDBThreadCallbackDispatch<Traits>>;
 
   explicit DuckDBThreadCallback(std::shared_ptr<NapiRefReaper> env_state_in)
@@ -119,13 +140,26 @@ public:
   // Called on the JS thread.
   void Set(Napi::Env env, Napi::Function func) {
     Release();
-    tsfn = std::make_unique<TSFN>(TSFN::New(env, func, Traits::ResourceName(), 0, 1));
+    auto function_ref = std::make_unique<Napi::FunctionReference>(Napi::Persistent(func));
+    tsfn = std::make_unique<TSFN>(TSFN::New(
+      env, func, Traits::ResourceName(), 0, 1, function_ref.get(),
+      [](Napi::Env, void *, Napi::FunctionReference *context) { delete context; }));
+    function_ref.release(); // Now owned by the thread-safe function.
     tsfn->Unref(env); // Rule 1.
   }
 
-  // Called on a DuckDB thread. Blocks until the JS function has run.
+  // Called on any thread. Returns once the JS function has run, or has failed to.
   void Invoke(typename Traits::Payload payload) {
     if (!tsfn) {
+      return;
+    }
+    if (!env_state->EnvIsAlive()) {
+      // Node has destroyed the thread-safe function (rule 2).
+      Traits::SetError(payload, "JS function can't be called after its environment has stopped");
+      return;
+    }
+    if (env_state->OnJSThread()) {
+      InvokeDirectly(payload);
       return;
     }
     auto call = reinterpret_cast<DuckDBThreadCallbackCall<Traits>*>(duckdb_malloc(sizeof(DuckDBThreadCallbackCall<Traits>)));
@@ -148,6 +182,18 @@ public:
   }
 
 private:
+
+  // Called on the JS thread.
+  void InvokeDirectly(const typename Traits::Payload &payload) {
+    if (DuckDBFinalizerScope::Active()) {
+      Traits::SetError(payload, "JS function can't be called during garbage collection");
+      return;
+    }
+    auto function_ref = tsfn->GetContext();
+    auto env = function_ref->Env();
+    Napi::HandleScope handle_scope(env);
+    CallAndReportError<Traits>(env, function_ref->Value(), payload);
+  }
 
   void Release() {
     // Rule 2: after the env has begun tearing down, Node has already destroyed

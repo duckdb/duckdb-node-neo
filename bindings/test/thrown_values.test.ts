@@ -49,11 +49,11 @@ interface FixtureResult {
   signal: NodeJS.Signals | null;
 }
 
-function runFixture(family: string, stage: string): Promise<FixtureResult> {
+function runFixture(...args: string[]): Promise<FixtureResult> {
   return new Promise((resolve) => {
     const child = execFile(
       process.execPath,
-      [fixturePath, family, stage],
+      [fixturePath, ...args],
       { cwd: bindingsRoot, timeout: exitTimeoutMs },
       (_error, stdout, stderr) => {
         resolve({
@@ -92,6 +92,29 @@ suite('thrown values', () => {
       expect(JSON.parse(stdout)).toEqual(
         Object.fromEntries(
           Object.entries(expectedMessages).map(([name, message]) => [name, prefix + message + suffix]),
+        ),
+      );
+    },
+  );
+  // The same messages when the callback is called on the JS thread.
+  test.for([
+    ['scalar', 'init'],
+    ['scalar', 'main'],
+    ['table', 'init'],
+    ['table', 'local_init'],
+    ['table', 'main'],
+    ['copy', 'global_init'],
+    ['copy', 'sink'],
+    ['copy', 'finalize'],
+  ] as const)(
+    '%s function %s, called on the JS thread',
+    { timeout: testTimeoutMs },
+    async ([family, stage]) => {
+      const { stdout, ...exit } = await runFixture(family, stage, 'direct');
+      expect(exit).toEqual({ stderr: '', code: 0, signal: null });
+      expect(JSON.parse(stdout)).toEqual(
+        Object.fromEntries(
+          Object.entries(expectedMessages).map(([name, message]) => [name, invalidInput + message]),
         ),
       );
     },

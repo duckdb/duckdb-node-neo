@@ -2,6 +2,7 @@
 
 #include "napi_setup.h"
 #include "duckdb.h"
+#include "finalizer_scope.h"
 #include "type_tags.h"
 #include <cstdint>
 #include <cstring>
@@ -14,13 +15,20 @@
 
 // Takes ownership of data, even if it throws: if the external can't be created,
 // which happens when the env is stopping, the finalizer runs at once.
+//
+// The finalizer runs in a DuckDBFinalizerScope, so DuckDB work that it does can't
+// call JS functions.
 template<typename T, typename Finalizer>
 Napi::External<T> CreateExternal(Napi::Env env, const napi_type_tag &type_tag, T *data, Finalizer finalizer) {
+  auto scoped_finalizer = [finalizer](Napi::BasicEnv finalizer_env, T *finalizer_data) {
+    DuckDBFinalizerScope finalizer_scope;
+    finalizer(finalizer_env, finalizer_data);
+  };
   Napi::External<T> external;
   try {
-    external = Napi::External<T>::New(env, data, finalizer);
+    external = Napi::External<T>::New(env, data, scoped_finalizer);
   } catch (const Napi::Error &) {
-    finalizer(env, data);
+    scoped_finalizer(env, data);
     throw;
   }
   // If this throws, the external already owns data.
