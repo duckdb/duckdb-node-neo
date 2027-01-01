@@ -184,6 +184,19 @@ describe('appender and prepared statement range checks', () => {
     });
   });
 
+  test('a decimal value too big for its width', async () => {
+    await withConnection(async (connection) => {
+      const tooBig = decimalValue(1000n, 3, 1);
+      const rangeError = 'value out of DECIMAL(3, 1) range';
+      await connection.run('create table t (v decimal(3, 1))');
+      const appender = await connection.createAppender('t');
+      expect(() => appender.appendDecimal(tooBig)).toThrowError(rangeError);
+      const prepared = await connection.prepare('select ? as v');
+      expect(() => prepared.bindDecimal(1, tooBig)).toThrowError(rangeError);
+      expect(() => prepared.bind([tooBig])).toThrowError(rangeError);
+    });
+  });
+
   // See duckdb/duckdb-node-neo#635.
   describe('HUGEINT', () => {
     const min = -(2n ** 127n);

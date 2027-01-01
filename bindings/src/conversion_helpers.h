@@ -507,3 +507,35 @@ inline duckdb_decimal GetDecimalFromObject(Napi::Env env, Napi::Object decimal_o
   auto value = GetHugeIntFromBigInt(env, decimal_obj.Get("value").As<Napi::BigInt>());
   return { width, scale, value };
 }
+
+// Call before handing a decimal to DuckDB to store. It doesn't check them: a
+// value too big for the width is stored as it is or wraps around, and reading
+// one with an invalid width or scale can crash.
+inline void CheckDecimalInRange(Napi::Env env, duckdb_decimal decimal) {
+  constexpr uint8_t max_width = 38;
+  if (decimal.width < 1 || decimal.width > max_width) {
+    throw Napi::RangeError::New(env, "width out of DECIMAL range");
+  }
+  if (decimal.scale > decimal.width) {
+    throw Napi::RangeError::New(env, "scale out of DECIMAL(" + std::to_string(decimal.width) + ") range");
+  }
+  uint64_t lower = decimal.value.lower;
+  uint64_t upper = uint64_t(decimal.value.upper);
+  if (decimal.value.upper < 0) {
+    lower = ~lower + 1;
+    upper = ~upper + (lower == 0 ? 1 : 0);
+  }
+  // 10^width, which is less than 2^127. Each step adds 8 and 2 times the last.
+  uint64_t limit_lower = 1;
+  uint64_t limit_upper = 0;
+  for (uint8_t i = 0; i < decimal.width; i++) {
+    uint64_t lower_times_8 = limit_lower << 3;
+    uint64_t upper_times_10 = (limit_upper << 3 | limit_lower >> 61) + (limit_upper << 1 | limit_lower >> 63);
+    limit_lower = lower_times_8 + (limit_lower << 1);
+    limit_upper = upper_times_10 + (limit_lower < lower_times_8 ? 1 : 0);
+  }
+  if (upper > limit_upper || (upper == limit_upper && lower >= limit_lower)) {
+    throw Napi::RangeError::New(env, "value out of DECIMAL(" + std::to_string(decimal.width) + ", " +
+      std::to_string(decimal.scale) + ") range");
+  }
+}
