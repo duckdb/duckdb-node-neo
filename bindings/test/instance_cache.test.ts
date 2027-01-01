@@ -24,6 +24,27 @@ suite('instance_cache', () => {
     const db2 = await duckdb.get_or_create_from_cache(cache, ':memory:');
     expect(db2).toStrictEqual(db1);
   });
+  test('sharing an instance without a config', async () => {
+    const cache = duckdb.create_instance_cache();
+    // Unnamed in-memory databases aren't cached.
+    const db1 = await duckdb.get_or_create_from_cache(cache, ':memory:shared');
+    const db2 = await duckdb.get_or_create_from_cache(cache, ':memory:shared');
+    try {
+      const connection1 = await duckdb.connect(db1);
+      const connection2 = await duckdb.connect(db2);
+      try {
+        await duckdb.query(connection1, 'create table t as from range(3)');
+        const result = await duckdb.query(connection2, 'from t');
+        expect(duckdb.row_count(result)).toBe(3);
+      } finally {
+        duckdb.disconnect_sync(connection1);
+        duckdb.disconnect_sync(connection2);
+      }
+    } finally {
+      duckdb.close_sync(db1);
+      duckdb.close_sync(db2);
+    }
+  });
   test('default duckdb_api without a config', async () => {
     const cache = duckdb.create_instance_cache();
     const db = await duckdb.get_or_create_from_cache(cache);
