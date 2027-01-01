@@ -3345,8 +3345,8 @@ private:
   Napi::Value extract_statements_error(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto extracted_statements = GetExtractedStatementsFromExternal(env, info[0]);
-    auto str = duckdb_extract_statements_error(extracted_statements);
-    return Napi::String::New(env, str);
+    auto error = duckdb_extract_statements_error(extracted_statements);
+    return Napi::String::New(env, error ? error : "");
   }
 
   // DUCKDB_C_API void duckdb_destroy_extracted(duckdb_extracted_statements *extracted_statements);

@@ -1347,6 +1347,10 @@ export function extract_statements(connection: Connection, query: string): Promi
 export function prepare_extracted_statement(connection: Connection, extracted_statements: ExtractedStatements, index: number): Promise<PreparedStatement>;
 
 // DUCKDB_C_API const char *duckdb_extract_statements_error(duckdb_extracted_statements extracted_statements);
+/**
+ * Returns an empty string if there is no error. A statement count of 0 with no
+ * error means the query has no statements, for example only comments.
+ */
 export function extract_statements_error(extracted_statements: ExtractedStatements): string;
 
 // DUCKDB_C_API void duckdb_destroy_extracted(duckdb_extracted_statements *extracted_statements);

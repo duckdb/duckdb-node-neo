@@ -12,6 +12,7 @@ import { DuckDBInstance } from './DuckDBInstance';
 import { DuckDBMaterializedResult } from './DuckDBMaterializedResult';
 import { DuckDBPendingResult } from './DuckDBPendingResult';
 import { DuckDBPreparedStatement } from './DuckDBPreparedStatement';
+import { DuckDBReadyPendingResult } from './DuckDBReadyPendingResult';
 import { DuckDBResult } from './DuckDBResult';
 import { DuckDBResultReader } from './DuckDBResultReader';
 import { DuckDBScalarFunction } from './DuckDBScalarFunction';
@@ -95,6 +96,9 @@ export class DuckDBConnection {
   ): Promise<DuckDBMaterializedResult> {
     if (values) {
       const prepared = await this.runUntilLast(sql);
+      if (!prepared) {
+        return this.runNoStatements(sql, values);
+      }
       try {
         prepared.bind(values, types);
         const result = await prepared.run();
@@ -140,6 +144,9 @@ export class DuckDBConnection {
     types?: DuckDBType[] | Record<string, DuckDBType | undefined>
   ): Promise<DuckDBResult> {
     const prepared = await this.runUntilLast(sql);
+    if (!prepared) {
+      return this.runNoStatements(sql, values);
+    }
     try {
       if (values) {
         prepared.bind(values, types);
@@ -182,6 +189,11 @@ export class DuckDBConnection {
     types?: DuckDBType[] | Record<string, DuckDBType | undefined>
   ): Promise<DuckDBPendingResult> {
     const prepared = await this.runUntilLast(sql);
+    if (!prepared) {
+      return new DuckDBReadyPendingResult(
+        await this.runNoStatements(sql, values)
+      );
+    }
     try {
       if (values) {
         prepared.bind(values, types);
@@ -225,6 +237,11 @@ export class DuckDBConnection {
     types?: DuckDBType[] | Record<string, DuckDBType | undefined>
   ): Promise<DuckDBPendingResult> {
     const prepared = await this.runUntilLast(sql);
+    if (!prepared) {
+      return new DuckDBReadyPendingResult(
+        await this.runNoStatements(sql, values)
+      );
+    }
     try {
       if (values) {
         prepared.bind(values, types);
@@ -284,17 +301,20 @@ export class DuckDBConnection {
       await duckdb.prepare(this.connection, sql)
     );
   }
+  /**
+   * Resolves with a `count` of 0 if `sql` has no statements, for example if it
+   * is empty or only comments. Rejects if `sql` has a syntax error.
+   */
   public async extractStatements(
     sql: string
   ): Promise<DuckDBExtractedStatements> {
     const { extracted_statements, statement_count } =
       await duckdb.extract_statements(this.connection, sql);
     if (statement_count === 0) {
-      throw new Error(
-        `Failed to extract statements: ${duckdb.extract_statements_error(
-          extracted_statements
-        )}`
-      );
+      const error = duckdb.extract_statements_error(extracted_statements);
+      if (error) {
+        throw new Error(`Failed to extract statements: ${error}`);
+      }
     }
     return new DuckDBExtractedStatements(
       this,
@@ -302,9 +322,18 @@ export class DuckDBConnection {
       statement_count
     );
   }
-  private async runUntilLast(sql: string): Promise<DuckDBPreparedStatement> {
+  /**
+   * Runs all but the last statement, and prepares the last one. Returns
+   * undefined if `sql` has no statements.
+   */
+  private async runUntilLast(
+    sql: string
+  ): Promise<DuckDBPreparedStatement | undefined> {
     const extractedStatements = await this.extractStatements(sql);
     const statementCount = extractedStatements.count;
+    if (statementCount === 0) {
+      return undefined;
+    }
     if (statementCount > 1) {
       for (let i = 0; i < statementCount - 1; i++) {
         const prepared = await extractedStatements.prepare(i);
@@ -316,6 +345,19 @@ export class DuckDBConnection {
       }
     }
     return extractedStatements.prepare(statementCount - 1);
+  }
+  /**
+   * Returns the empty result DuckDB gives for SQL with no statements. Throws if
+   * there are values, since there is nothing to bind them to.
+   */
+  private async runNoStatements(
+    sql: string,
+    values?: DuckDBValue[] | Record<string, DuckDBValue>
+  ): Promise<DuckDBMaterializedResult> {
+    if (values && Object.keys(values).length > 0) {
+      throw new Error('Cannot bind values: the SQL has no statements');
+    }
+    return this.run(sql);
   }
   public getTableNames(query: string, qualified: boolean): readonly string[] {
     const names: string[] = [];

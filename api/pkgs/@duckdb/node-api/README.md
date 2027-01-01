@@ -1555,6 +1555,9 @@ for (let stmtIndex = 0; stmtIndex < statementCount; stmtIndex++) {
 }
 ```
 
+If the SQL has no statements, for example if it is empty or only comments,
+the count is 0. Running such SQL gives an empty result with no columns.
+
 ### Control Evaluation of Tasks
 
 DuckDB splits work into relatively short tasks. By controlling the

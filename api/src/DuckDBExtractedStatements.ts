@@ -24,6 +24,11 @@ export class DuckDBExtractedStatements {
     return this.statement_count;
   }
   public async prepare(index: number): Promise<DuckDBPreparedStatement> {
+    if (index >= this.statement_count) {
+      throw new RangeError(
+        `statement index ${index} is out of range (count: ${this.statement_count})`
+      );
+    }
     const prepared = new DuckDBPreparedStatement(
       await duckdb.prepare_extracted_statement(
         this.connection.connection,
