@@ -4923,7 +4923,9 @@ private:
     auto env = info.Env();
     auto value = GetValueFromExternal(env, info[0]);
     auto blob = duckdb_get_blob(value);
-    return Napi::Buffer<uint8_t>::NewOrCopy(env, reinterpret_cast<uint8_t*>(blob.data), blob.size);
+    auto buffer = Napi::Buffer<uint8_t>::Copy(env, reinterpret_cast<uint8_t*>(blob.data), blob.size);
+    duckdb_free(blob.data);
+    return buffer;
   }
 
   // DUCKDB_C_API duckdb_bit duckdb_get_bit(duckdb_value val);
@@ -4932,7 +4934,9 @@ private:
     auto env = info.Env();
     auto value = GetValueFromExternal(env, info[0]);
     auto bit = duckdb_get_bit(value);
-    return Napi::Buffer<uint8_t>::NewOrCopy(env, bit.data, bit.size);
+    auto buffer = Napi::Buffer<uint8_t>::Copy(env, bit.data, bit.size);
+    duckdb_free(bit.data);
+    return buffer;
   }
 
   // DUCKDB_C_API duckdb_uhugeint duckdb_get_uuid(duckdb_value val);
