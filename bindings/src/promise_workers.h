@@ -58,6 +58,42 @@ private:
 
 };
 
+// A config with the default duckdb_api value, for opening a database when no
+// config was given. Destroys the config, if one was created, when it goes out of
+// scope; a database doesn't need its config after the open returns.
+class DefaultConfig {
+
+public:
+
+  DefaultConfig() = default;
+  DefaultConfig(const DefaultConfig &) = delete;
+  DefaultConfig &operator=(const DefaultConfig &) = delete;
+
+  ~DefaultConfig() {
+    duckdb_destroy_config(&config_);
+  }
+
+  // Call at most once. Returns an error message, or null on success.
+  const char *Create() {
+    if (duckdb_create_config(&config_)) {
+      return "Failed to create config";
+    }
+    if (duckdb_set_config(config_, "duckdb_api", DEFAULT_DUCKDB_API)) {
+      return "Failed to set duckdb_api";
+    }
+    return nullptr;
+  }
+
+  duckdb_config Get() const {
+    return config_;
+  }
+
+private:
+
+  duckdb_config config_ = nullptr;
+
+};
+
 class GetOrCreateFromCacheWorker : public PromiseWorker {
 
 public:
@@ -79,21 +115,16 @@ protected:
     if (path_) {
       path = path_->c_str();
     }
-    duckdb_config cfg = config_;
-    // If no config was provided, create one with the default duckdb_api value.
-    if (cfg == nullptr) {
-      if (duckdb_create_config(&cfg)) {
-        duckdb_destroy_config(&cfg);
-        SetError("Failed to create config");
-        return;
-      }
-      if (duckdb_set_config(cfg, "duckdb_api", DEFAULT_DUCKDB_API)) {
-        SetError("Failed to set duckdb_api");
+    DefaultConfig default_config;
+    if (!config_) {
+      if (auto config_error = default_config.Create()) {
+        SetError(config_error);
         return;
       }
     }
+    auto config = config_ ? config_ : default_config.Get();
     char *error = nullptr;
-    if (duckdb_get_or_create_from_cache(instance_cache_, path, &database_, cfg, &error)) {
+    if (duckdb_get_or_create_from_cache(instance_cache_, path, &database_, config, &error)) {
       if (error != nullptr) {
         SetError(error);
         duckdb_free(error);
@@ -137,21 +168,16 @@ protected:
     if (path_) {
       path = path_->c_str();
     }
-    duckdb_config cfg = config_;
-    // If no config was provided, create one with the default duckdb_api value.
-    if (cfg == nullptr) {
-      if (duckdb_create_config(&cfg)) {
-        duckdb_destroy_config(&cfg);
-        SetError("Failed to create config");
-        return;
-      }
-      if (duckdb_set_config(cfg, "duckdb_api", DEFAULT_DUCKDB_API)) {
-        SetError("Failed to set duckdb_api");
+    DefaultConfig default_config;
+    if (!config_) {
+      if (auto config_error = default_config.Create()) {
+        SetError(config_error);
         return;
       }
     }
+    auto config = config_ ? config_ : default_config.Get();
     char *error = nullptr;
-    if (duckdb_open_ext(path, &database_, cfg, &error)) {
+    if (duckdb_open_ext(path, &database_, config, &error)) {
       if (error != nullptr) {
         SetError(error);
         duckdb_free(error);
