@@ -317,8 +317,11 @@ suite('numeric arguments', () => {
         seen.push('bind');
       });
       duckdb.table_function_set_init(table_function, (info) => {
-        // DuckDB returns 0 for an index past the end instead of failing.
-        expectPosition('column_index', (i) => duckdb.init_get_column_index(info, i));
+        expectBoundedPosition(
+          'column_index',
+          (i) => duckdb.init_get_column_index(info, i),
+          /^column index \d+ is out of range \(count: 1\)$/,
+        );
         expectUnsigned('max_threads', 32, (n) => duckdb.init_set_max_threads(info, n));
         duckdb.init_set_max_threads(info, 2 ** 32 - 1);
         seen.push('init');

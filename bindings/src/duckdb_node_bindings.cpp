@@ -4231,6 +4231,9 @@ private:
     auto env = info.Env();
     auto init_info = GetTableFunctionInitInfoFromExternal(env, info[0]);
     auto column_index = GetNonNegativeSafeIntegerFromNumber(env, info[1].As<Napi::Number>(), "column_index");
+    // Checked before the call rather than from the return value: 0 comes back
+    // for an index out of range, but it is also the first result column.
+    CheckIndexInRange(env, column_index, duckdb_init_get_column_count(init_info), "column");
     auto index = duckdb_init_get_column_index(init_info, column_index);
     return Napi::Number::New(env, index);
   }
