@@ -3003,7 +3003,7 @@ private:
     std::string name = info[1].As<Napi::String>();
     idx_t param_index;
     if (duckdb_bind_parameter_index(prepared_statement, &param_index, name.c_str())) {
-      throw Napi::Error::New(env, "Failed to retrieve bind parameter index");
+      throw Napi::Error::New(env, "Failed to retrieve bind parameter index: no parameter named \"" + name + "\"");
     }
     return Napi::Number::New(env, param_index);
   }
@@ -3345,8 +3345,8 @@ private:
   Napi::Value extract_statements_error(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto extracted_statements = GetExtractedStatementsFromExternal(env, info[0]);
-    auto str = duckdb_extract_statements_error(extracted_statements);
-    return Napi::String::New(env, str);
+    auto error = duckdb_extract_statements_error(extracted_statements);
+    return Napi::String::New(env, error ? error : "");
   }
 
   // DUCKDB_C_API void duckdb_destroy_extracted(duckdb_extracted_statements *extracted_statements);

@@ -6,12 +6,15 @@ import { data } from './utils/expectedVectors';
 import { withConnection } from './utils/withConnection';
 
 suite('extracted statements', () => {
-  test('no statements', async () => {
-    await withConnection(async (connection) => {
-      const { statement_count } = await duckdb.extract_statements(connection, '');
-      expect(statement_count).toBe(0);
+  for (const query of ['', '-- comment', ';']) {
+    test(`no statements: ${JSON.stringify(query)}`, async () => {
+      await withConnection(async (connection) => {
+        const { extracted_statements, statement_count } = await duckdb.extract_statements(connection, query);
+        expect(statement_count).toBe(0);
+        expect(duckdb.extract_statements_error(extracted_statements)).toBe('');
+      });
     });
-  });
+  }
   test('error', async () => {
     await withConnection(async (connection) => {
       const { extracted_statements, statement_count } = await duckdb.extract_statements(connection, 'x');
@@ -23,6 +26,7 @@ suite('extracted statements', () => {
     await withConnection(async (connection) => {
       const { extracted_statements, statement_count } = await duckdb.extract_statements(connection, 'select 11 as a');
       expect(statement_count).toBe(1);
+      expect(duckdb.extract_statements_error(extracted_statements)).toBe('');
       const prepared = await duckdb.prepare_extracted_statement(connection, extracted_statements, 0);
       const result = await duckdb.execute_prepared(prepared);
       await expectResult(result, {

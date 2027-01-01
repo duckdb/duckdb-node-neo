@@ -145,6 +145,11 @@ query, call `connection.interrupt()`.
 const result = await connection.run('from test_all_types()');
 ```
 
+If the SQL has several statements, `run` without values returns the
+result of the first query, such as a `select`, or of the last statement
+if none is a query. `run` with values, `stream`, `start`, and
+`startStream` return the result of the last statement.
+
 ### Look Up Catalog Entries
 
 ```ts
@@ -1554,6 +1559,12 @@ for (let stmtIndex = 0; stmtIndex < statementCount; stmtIndex++) {
   // ...
 }
 ```
+
+Each extracted statement can be prepared once, even if preparing it fails.
+To prepare it again, extract the statements again.
+
+If the SQL has no statements, for example if it is empty or only comments,
+the count is 0. Running such SQL gives an empty result with no columns.
 
 ### Control Evaluation of Tasks
 
