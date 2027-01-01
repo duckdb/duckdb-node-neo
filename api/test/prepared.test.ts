@@ -20,6 +20,7 @@ import {
   DuckDBIntegerVector,
   DuckDBListVector,
   DuckDBMapVector,
+  DuckDBPendingResult,
   DuckDBPendingResultState,
   DuckDBSQLNullVector,
   DuckDBStructVector,
@@ -566,6 +567,55 @@ describe('prepared statements', () => {
           null,
         ]);
       }
+    });
+  });
+  describe('pending results can be executed once', () => {
+    const alreadyExecuted = /^Pending result already executed$/;
+
+    async function assertAlreadyExecuted(pending: DuckDBPendingResult) {
+      assert.throws(() => pending.runTask(), alreadyExecuted);
+      for (const call of [
+        () => pending.runAllTasks(),
+        () => pending.getResult(),
+        () => pending.read(),
+        () => pending.readAll(),
+        () => pending.readUntil(1),
+      ]) {
+        await expect(call()).rejects.toThrow(alreadyExecuted);
+      }
+    }
+
+    for (const method of ['start', 'startStream'] as const) {
+      test(`${method}: during and after getResult`, async () => {
+        await withConnection(async (connection) => {
+          const pending = await connection[method]('select 11 as a');
+          const resultPromise = pending.getResult();
+          await assertAlreadyExecuted(pending);
+          const result = await resultPromise;
+          await assertAlreadyExecuted(pending);
+          assert.deepEqual(await result.getRows(), [[11]]);
+        });
+      });
+      test(`${method}: after running all tasks`, async () => {
+        await withConnection(async (connection) => {
+          const pending = await connection[method]('select 11 as a');
+          await pending.runAllTasks();
+          const reader = await pending.readAll();
+          assert.deepEqual(reader.getRows(), [[11]]);
+          await assertAlreadyExecuted(pending);
+        });
+      });
+    }
+    test('after a query that fails', async () => {
+      await withConnection(async (connection) => {
+        const pending = await connection.start(
+          `select error('boom') from range(3)`,
+        );
+        await expect(pending.getResult()).rejects.toThrow(
+          'Invalid Input Error: boom',
+        );
+        await assertAlreadyExecuted(pending);
+      });
     });
   });
   test('should support streaming results from prepared statements', async () => {

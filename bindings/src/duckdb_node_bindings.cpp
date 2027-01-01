@@ -2792,7 +2792,7 @@ private:
     auto env = info.Env();
     auto pending_result = GetPendingResultFromExternal(env, info[0]);
     auto error = duckdb_pending_error(pending_result);
-    return Napi::String::New(env, error);
+    return Napi::String::New(env, error ? error : "");
   }
 
   // DUCKDB_C_API duckdb_pending_state duckdb_pending_execute_task(duckdb_pending_result pending_result);

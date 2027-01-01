@@ -549,6 +549,8 @@ public:
     pending_result_(GetPendingResultFromExternal(env, pendingResultValue)),
     pendingResultValueRef_(MakeValueRef(pendingResultValue))
   {
+    // Refuses any other use of the pending result from now on, except destroy.
+    pending_result_holder_ptr_->executed = true;
     // Defers an explicit destroy until this worker is done.
     pending_result_holder_ptr_->in_flight++;
   }
