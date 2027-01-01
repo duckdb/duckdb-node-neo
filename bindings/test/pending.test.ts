@@ -129,6 +129,15 @@ suite('pending', () => {
       expectAllThrow(pending, alreadyExecuted);
     });
   });
+  test('use after execute throws when a streaming query fails in fetch_chunk', async () => {
+    await withConnection(async (connection) => {
+      const prepared = await duckdb.prepare(connection, `select error('boom') from range(3)`);
+      const pending = duckdb.pending_prepared_streaming(prepared);
+      const result = await duckdb.execute_pending(pending);
+      await expect(duckdb.fetch_chunk(result)).rejects.toThrow('Invalid Input Error: boom');
+      expectAllThrow(pending, alreadyExecuted);
+    });
+  });
   test('use after an interrupted execute throws', async () => {
     await withConnection(async (connection) => {
       const prepared = await duckdb.prepare(
@@ -137,7 +146,7 @@ suite('pending', () => {
       );
       const pending = duckdb.pending_prepared(prepared);
       const resultPromise = duckdb.execute_pending(pending);
-      // Repeat, since an interrupt before the worker starts may be lost.
+      // Repeat, in case an interrupt before the worker starts is lost.
       const interval = setInterval(() => duckdb.interrupt(connection), 10);
       try {
         await expect(resultPromise).rejects.toThrow('INTERRUPT Error: Interrupted!');

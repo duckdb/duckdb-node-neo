@@ -1175,7 +1175,8 @@ export function destroy_pending_sync(pending_result: PendingResult): void;
  * Returns an empty string if there is no error.
  *
  * Throws "Pending result already executed" once execute_pending has been
- * called. The promise it returned rejects with the error, if there is one.
+ * called. If the query fails after that, the promise execute_pending returned
+ * rejects with the error or, for a streaming result, fetch_chunk does.
  */
 export function pending_error(pending_result: PendingResult): string;
 

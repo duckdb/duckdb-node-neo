@@ -76,7 +76,9 @@ export class DuckDBPendingResult {
     }
   }
   /**
-   * Gets the result, running any remaining tasks first.
+   * Gets the result. Runs any remaining tasks first, unless the result is
+   * streaming: then they run as its rows are read, and a query that fails can
+   * reject there instead of here.
    *
    * The result can be gotten once, by this method or one of the `read` methods,
    * whether or not that succeeds. Getting it again rejects.
