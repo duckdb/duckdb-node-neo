@@ -143,6 +143,25 @@ describe('vector setItem range checks', () => {
     });
   }
 
+  for (const width of [4, 9, 18, 38]) {
+    test(`DECIMAL(${width}, 2) with another scale`, () => {
+      const chunk = chunkFor(DECIMAL(width, 2));
+      const vector = chunk.getColumnVector(0);
+      vector.setItem(0, decimalValue(150n, width, 2));
+      for (const scale of [0, 1, 3]) {
+        const write = () => vector.setItem(0, decimalValue(15n, width, scale));
+        expect(write).toThrowError(RangeError);
+        expect(write).toThrowError(
+          `decimal has scale ${scale}, expected 2 for DECIMAL(${width}, 2)`
+        );
+      }
+      assert.deepEqual(vector.getItem(0), decimalValue(150n, width, 2));
+      // Only the scale has to match, not the width.
+      vector.setItem(0, decimalValue(15n, 3, 2));
+      assert.deepEqual(vector.getItem(0), decimalValue(15n, width, 2));
+    });
+  }
+
   test('a DECIMAL in a VARIANT', () => {
     const chunk = chunkFor(VARIANT);
     const vector = chunk.getColumnVector(0);

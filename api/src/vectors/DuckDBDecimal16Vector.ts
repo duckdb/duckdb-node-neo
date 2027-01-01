@@ -9,9 +9,9 @@ import { DuckDBVector } from './DuckDBVector';
 import { checkItemIndex } from './checkItemIndex';
 import { DuckDBValidity } from './DuckDBValidity';
 import {
-  checkDecimal,
   getDecimal16,
   getInt16,
+  scaledValueForColumn,
   setInt16,
   vectorData,
 } from './dataAccessors';
@@ -93,7 +93,7 @@ export class DuckDBDecimal16Vector extends DuckDBVector<DuckDBDecimalValue> {
       setInt16(
         this.dataView,
         itemIndex * 2,
-        Number(checkDecimal(value.value, this.decimalType))
+        Number(scaledValueForColumn(value, this.decimalType))
       );
       this.validity.setItemValid(itemIndex, true);
     } else {

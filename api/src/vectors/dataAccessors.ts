@@ -320,6 +320,23 @@ export function checkDecimal(
   return value;
 }
 
+/**
+ * Returns the scaled value to store in a column of the given type. Throws a
+ * `RangeError` if the decimal's scale isn't the column's, or if the value has more
+ * digits than the column's width. The decimal's own width doesn't matter.
+ */
+export function scaledValueForColumn(
+  decimal: DuckDBDecimalValue,
+  type: DuckDBDecimalType
+): bigint {
+  if (decimal.scale !== type.scale) {
+    throw new RangeError(
+      `decimal has scale ${decimal.scale}, expected ${type.scale} for DECIMAL(${type.width}, ${type.scale})`
+    );
+  }
+  return checkDecimal(decimal.value, type);
+}
+
 // function setInt8(dataView: DataView, offset: number, value: number) {
 //   dataView.setInt8(offset, value);
 // }
