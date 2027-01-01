@@ -3003,7 +3003,7 @@ private:
     std::string name = info[1].As<Napi::String>();
     idx_t param_index;
     if (duckdb_bind_parameter_index(prepared_statement, &param_index, name.c_str())) {
-      throw Napi::Error::New(env, "Failed to retrieve bind parameter index");
+      throw Napi::Error::New(env, "Failed to retrieve bind parameter index: no parameter named \"" + name + "\"");
     }
     return Napi::Number::New(env, param_index);
   }

@@ -37,6 +37,14 @@ import { expectResult } from './utils/expectResult';
 import { withConnection } from './utils/withConnection';
 
 suite('prepared statements', () => {
+  test('bind_parameter_index: unknown name', async () => {
+    await withConnection(async (connection) => {
+      const prepared = await duckdb.prepare(connection, 'select $x');
+      expect(() => duckdb.bind_parameter_index(prepared, 'nope')).toThrow(
+        new Error('Failed to retrieve bind parameter index: no parameter named "nope"')
+      );
+    });
+  });
   test('no parameters', async () => {
     await withConnection(async (connection) => {
       const prepared = await duckdb.prepare(
