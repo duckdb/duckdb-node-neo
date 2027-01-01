@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <limits>
 #include <string>
+#include <vector>
 
 // Napi helpers
 
@@ -461,36 +462,35 @@ inline Napi::BigInt MakeBigIntFromUHugeInt(Napi::Env env, duckdb_uhugeint uhugei
   return Napi::BigInt::New(env, sign_bit, word_count, words);
 }
 
+// Returns the magnitude in the form DuckDB stores and compares: big-endian, with
+// no leading zero bytes, and one zero byte for zero. Free data with duckdb_free.
 inline duckdb_bignum GetBigNumFromBigInt(Napi::Env env, Napi::BigInt bigint) {
-  int sign_bit;
+  int sign_bit = 0;
   size_t word_count = bigint.WordCount();
-  size_t byte_count = word_count * 8;
-  uint64_t *words = static_cast<uint64_t*>(duckdb_malloc(byte_count));
-  bigint.ToWords(&sign_bit, &word_count, words);
-  uint8_t *data = reinterpret_cast<uint8_t*>(words);
-  idx_t size = byte_count;
-  bool is_negative = bool(sign_bit);
-  // convert little-endian to big-endian
-  for (size_t i = 0; i < size/2; i++) {
-    auto tmp = data[i];
-    data[i] = data[size - 1 - i];
-    data[size - 1 - i] = tmp;
+  // Zero has no words.
+  std::vector<uint64_t> words(word_count > 0 ? word_count : 1);
+  if (word_count > 0) {
+    bigint.ToWords(&sign_bit, &word_count, words.data());
   }
-  return { data, size, is_negative };
+  auto byte_at = [&words](size_t i) { return static_cast<uint8_t>(words[i / 8] >> (8 * (i % 8))); };
+  size_t size = words.size() * 8;
+  while (size > 1 && byte_at(size - 1) == 0) {
+    size--;
+  }
+  uint8_t *data = static_cast<uint8_t*>(duckdb_malloc(size));
+  for (size_t i = 0; i < size; i++) {
+    data[size - 1 - i] = byte_at(i);
+  }
+  return { data, size, bool(sign_bit) };
 }
 
 inline Napi::BigInt MakeBigIntFromBigNum(Napi::Env env, duckdb_bignum bignum) {
-  int sign_bit = bignum.is_negative ? 1 : 0;
-  size_t word_count = bignum.size / 8;
-  uint8_t *data = static_cast<uint8_t*>(duckdb_malloc(bignum.size));
-  // convert big-endian to little-endian
+  // The size is in bytes, and needn't be a whole number of words.
+  std::vector<uint64_t> words(bignum.size / 8 + 1);
   for (size_t i = 0; i < bignum.size; i++) {
-    data[i] = bignum.data[bignum.size - 1 - i];
+    words[i / 8] |= static_cast<uint64_t>(bignum.data[bignum.size - 1 - i]) << (8 * (i % 8));
   }
-  uint64_t *words = reinterpret_cast<uint64_t*>(data);
-  auto bigint = Napi::BigInt::New(env, sign_bit, word_count, words);
-  duckdb_free(data);
-  return bigint;
+  return Napi::BigInt::New(env, bignum.is_negative ? 1 : 0, words.size(), words.data());
 }
 
 inline Napi::Object MakeDecimalObject(Napi::Env env, duckdb_decimal decimal) {
