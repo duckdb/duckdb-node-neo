@@ -1,4 +1,4 @@
-import { assert, beforeAll, describe, test } from 'vitest';
+import { assert, beforeAll, describe, expect, test } from 'vitest';
 import {
   BIGINT,
   DuckDBValue,
@@ -245,6 +245,32 @@ describe('scalar functions', () => {
         assert.fail('should throw');
       } catch (err) {
         assert.deepEqual(err, new Error('Invalid Input Error: my_error'));
+      }
+    });
+  });
+
+  test('scalar function (error handling: non-Error thrown in main func)', async () => {
+    await withConnection(async (connection) => {
+      let thrown: unknown;
+      connection.registerScalarFunction(
+        DuckDBScalarFunction.create({
+          name: 'my_func',
+          mainFunction: () => {
+            throw thrown;
+          },
+          returnType: VARCHAR,
+        }),
+      );
+      for (const [value, message] of [
+        ['my_error', 'my_error'],
+        [undefined, 'undefined'],
+        [new TypeError(), 'TypeError'],
+        [Symbol(), 'JS function failed without an error message'],
+      ]) {
+        thrown = value;
+        await expect(connection.run('select my_func()')).rejects.toThrow(
+          new Error(`Invalid Input Error: ${String(message)}`),
+        );
       }
     });
   });

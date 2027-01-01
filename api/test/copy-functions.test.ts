@@ -606,6 +606,22 @@ suite('copy functions', () => {
     });
   }
 
+  test('error handling (non-Error thrown in sink function)', async () => {
+    await withConnection(async (connection) => {
+      registerWriter(connection, {
+        sinkFunction: () => {
+          throw 'my_sink_error';
+        },
+      });
+      const filePath = path.join(dir, 'out.my_format');
+      await expect(
+        connection.run(
+          `copy (select 1::integer as i) to '${filePath}' (format my_format)`,
+        ),
+      ).rejects.toThrow('Invalid Input Error: my_sink_error');
+    });
+  });
+
   test('read with COPY FROM through a table function', async () => {
     await withConnection(async (connection) => {
       await connection.run('create table target (a integer, b varchar)');

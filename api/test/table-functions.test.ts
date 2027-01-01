@@ -366,6 +366,21 @@ describe('table functions', () => {
     });
   });
 
+  test('table function (non-Error thrown from bind)', async () => {
+    await withConnection(async (connection) => {
+      connection.registerTableFunction(
+        counterFunction({
+          bindFunction: () => {
+            throw 'my_bind_error';
+          },
+        }),
+      );
+      await expect(
+        connection.runAndReadAll('select * from my_func()'),
+      ).rejects.toThrow('Binder Error: my_bind_error');
+    });
+  });
+
   test('table function (error set from main)', async () => {
     await withConnection(async (connection) => {
       connection.registerTableFunction(
