@@ -4,6 +4,9 @@ import duckdb, {
   Value,
 } from '@duckdb/node-bindings';
 import { expect, suite, test } from 'vitest';
+import { HUGEINT } from './utils/expectedLogicalTypes';
+import { data } from './utils/expectedVectors';
+import { expectResult } from './utils/expectResult';
 import { withConnection } from './utils/withConnection';
 
 /**
@@ -278,5 +281,165 @@ suite('struct fields', () => {
     expect(() =>
       duckdb.create_decimal({ width: 4, scale: 1, value: 1234n })
     ).not.toThrow();
+  });
+});
+
+/**
+ * A bigint of two 64-bit words can still be outside the signed 128-bit range.
+ * Such values used to wrap around, usually changing sign. See
+ * duckdb/duckdb-node-neo#635.
+ */
+suite('hugeint', () => {
+  const min = -(2n ** 127n);
+  const max = 2n ** 127n - 1n;
+  // -(2^64) carries from the lower word into the upper one.
+  const inRange = [min, min + 1n, -(2n ** 64n), -1n, 0n, max - 1n, max];
+  const outOfRange = [
+    { name: 'one above max', input: max + 1n },
+    { name: 'one below min', input: min - 1n },
+    { name: 'largest two words', input: 2n ** 128n - 1n },
+    { name: 'largest two words, negative', input: -(2n ** 128n - 1n) },
+    { name: 'three words', input: 2n ** 128n },
+    { name: 'three words, negative', input: -(2n ** 128n) },
+  ];
+
+  function expectOutOfRange(fn: () => void) {
+    expect(fn).toThrowError(RangeError);
+    expect(fn).toThrowError('bigint out of hugeint range');
+  }
+
+  async function withPrepared(
+    fn: (prepared: PreparedStatement) => void | Promise<void>
+  ): Promise<void> {
+    await withConnection(async (connection) => {
+      await fn(await duckdb.prepare(connection, 'select ? as v'));
+    });
+  }
+
+  suite('create_hugeint', () => {
+    test('in range', () => {
+      for (const input of inRange) {
+        expect(duckdb.get_varchar(duckdb.create_hugeint(input))).toBe(
+          String(input)
+        );
+      }
+    });
+    test('min and max round-trip', () => {
+      expect(duckdb.get_hugeint(duckdb.create_hugeint(min))).toBe(min);
+      expect(duckdb.get_hugeint(duckdb.create_hugeint(max))).toBe(max);
+    });
+    test.each(outOfRange)('$name', ({ input }) => {
+      expectOutOfRange(() => duckdb.create_hugeint(input));
+    });
+  });
+
+  suite('bind_hugeint', () => {
+    test('in range', async () => {
+      await withPrepared(async (prepared) => {
+        for (const input of inRange) {
+          duckdb.bind_hugeint(prepared, 1, input);
+          const result = await duckdb.execute_prepared(prepared);
+          await expectResult(
+            result,
+            {
+              chunkCount: 1,
+              rowCount: 1,
+              columns: [{ name: 'v', logicalType: HUGEINT }],
+              chunks: [{ rowCount: 1, vectors: [data(16, [true], [input])] }],
+            },
+            prepared
+          );
+        }
+      });
+    });
+    test.each(outOfRange)('$name', async ({ input }) => {
+      await withPrepared((prepared) => {
+        expectOutOfRange(() => duckdb.bind_hugeint(prepared, 1, input));
+      });
+    });
+  });
+
+  suite('append_hugeint', () => {
+    async function withAppender(
+      fn: (
+        appender: Appender,
+        connection: duckdb.Connection
+      ) => void | Promise<void>
+    ): Promise<void> {
+      await withConnection(async (connection) => {
+        await duckdb.query(connection, 'create table t(v hugeint)');
+        const appender = duckdb.appender_create_ext(
+          connection,
+          'memory',
+          'main',
+          't'
+        );
+        await fn(appender, connection);
+      });
+    }
+    test('in range', async () => {
+      await withAppender(async (appender, connection) => {
+        for (const input of inRange) {
+          duckdb.append_hugeint(appender, input);
+          duckdb.appender_end_row(appender);
+        }
+        duckdb.appender_close_sync(appender);
+        await expectResult(await duckdb.query(connection, 'from t'), {
+          chunkCount: 1,
+          rowCount: inRange.length,
+          columns: [{ name: 'v', logicalType: HUGEINT }],
+          chunks: [
+            {
+              rowCount: inRange.length,
+              vectors: [data(16, inRange.map(() => true), inRange)],
+            },
+          ],
+        });
+      });
+    });
+    test.each(outOfRange)('$name', async ({ input }) => {
+      await withAppender((appender) => {
+        expectOutOfRange(() => duckdb.append_hugeint(appender, input));
+      });
+    });
+  });
+
+  suite('hugeint_to_double', () => {
+    test('in range', () => {
+      for (const input of inRange) {
+        expect(duckdb.hugeint_to_double(input)).toBe(Number(input));
+      }
+    });
+    test.each(outOfRange)('$name', ({ input }) => {
+      expectOutOfRange(() => duckdb.hugeint_to_double(input));
+    });
+  });
+
+  suite('decimal value', () => {
+    const decimal = (value: bigint) => ({ width: 38, scale: 0, value });
+    // The ends of the DECIMAL(38, 0) range, which is inside the hugeint one.
+    const decimalMax = 10n ** 38n - 1n;
+    test('in range', async () => {
+      for (const input of [-decimalMax, 0n, decimalMax]) {
+        expect(
+          duckdb.get_decimal(duckdb.create_decimal(decimal(input)))
+        ).toStrictEqual(decimal(input));
+        expect(duckdb.decimal_to_double(decimal(input))).toBe(Number(input));
+        await withPrepared((prepared) => {
+          expect(() =>
+            duckdb.bind_decimal(prepared, 1, decimal(input))
+          ).not.toThrow();
+        });
+      }
+    });
+    test.each(outOfRange)('$name', async ({ input }) => {
+      expectOutOfRange(() => duckdb.create_decimal(decimal(input)));
+      expectOutOfRange(() => duckdb.decimal_to_double(decimal(input)));
+      await withPrepared((prepared) => {
+        expectOutOfRange(() =>
+          duckdb.bind_decimal(prepared, 1, decimal(input))
+        );
+      });
+    });
   });
 });

@@ -13,6 +13,7 @@ import {
   UINTEGER,
   USMALLINT,
   UTINYINT,
+  decimalValue,
 } from '../src';
 import { withConnection } from './util/testHelpers';
 
@@ -180,6 +181,75 @@ describe('appender and prepared statement range checks', () => {
       expect(() => prepared.bindValue(1, 2 ** 32 + 1, UINTEGER)).toThrowError(
         'number out of uint32 range'
       );
+    });
+  });
+
+  // See duckdb/duckdb-node-neo#635.
+  describe('HUGEINT', () => {
+    const min = -(2n ** 127n);
+    const max = 2n ** 127n - 1n;
+    const outOfRange = [
+      max + 1n,
+      min - 1n,
+      2n ** 128n - 1n,
+      -(2n ** 128n - 1n),
+    ];
+    const rangeError = 'bigint out of hugeint range';
+
+    test('appendHugeInt', async () => {
+      await withConnection(async (connection) => {
+        await connection.run('create table t (v hugeint)');
+        const appender = await connection.createAppender('t');
+        for (const input of outOfRange) {
+          expect(() => appender.appendHugeInt(input)).toThrowError(rangeError);
+        }
+        for (const input of [min, max]) {
+          appender.appendHugeInt(input);
+          appender.endRow();
+        }
+        appender.closeSync();
+        const reader = await connection.runAndReadAll('from t');
+        assert.deepEqual(reader.getRows(), [[min], [max]]);
+      });
+    });
+
+    test('bindHugeInt and bindValue', async () => {
+      await withConnection(async (connection) => {
+        const prepared = await connection.prepare('select ? as a, ? as b');
+        for (const input of outOfRange) {
+          expect(() => prepared.bindHugeInt(1, input)).toThrowError(rangeError);
+          expect(() => prepared.bindValue(1, input, HUGEINT)).toThrowError(
+            rangeError
+          );
+        }
+        prepared.bindHugeInt(1, min);
+        prepared.bindValue(2, max, HUGEINT);
+        const reader = await prepared.runAndReadAll();
+        assert.deepEqual(reader.getRows(), [[min, max]]);
+      });
+    });
+
+    test('a bigint with no type given', async () => {
+      await withConnection(async (connection) => {
+        for (const input of outOfRange) {
+          await expect(
+            connection.runAndReadAll('select ? as v', [input])
+          ).rejects.toThrowError(rangeError);
+        }
+        const reader = await connection.runAndReadAll(
+          'select ? as a, ? as b',
+          [min, max]
+        );
+        assert.deepEqual(reader.getRows(), [[min, max]]);
+      });
+    });
+
+    test('a decimal value', () => {
+      for (const input of outOfRange) {
+        expect(() => decimalValue(input, 38, 0).toDouble()).toThrowError(
+          rangeError
+        );
+      }
     });
   });
 });

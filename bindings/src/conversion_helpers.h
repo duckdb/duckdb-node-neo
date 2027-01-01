@@ -391,7 +391,7 @@ inline duckdb_hugeint GetHugeIntFromBigInt(Napi::Env env, Napi::BigInt bigint) {
   uint64_t words[2];
   bigint.ToWords(&sign_bit, &word_count, words);
   if (word_count > 2) {
-    throw Napi::Error::New(env, "bigint out of hugeint range");
+    throw Napi::RangeError::New(env, "bigint out of hugeint range");
   }
   bool carry = false;
   uint64_t lower;
@@ -419,6 +419,11 @@ inline duckdb_hugeint GetHugeIntFromBigInt(Napi::Env env, Napi::BigInt bigint) {
     } else {
       upper = 0;
     }
+  }
+  // Two words hold magnitudes up to 2^128 - 1. One too large for a hugeint
+  // changes sign when converted to two's complement.
+  if ((int64_t(upper) < 0) != (sign_bit != 0)) {
+    throw Napi::RangeError::New(env, "bigint out of hugeint range");
   }
   return { lower, int64_t(upper) };
 }
