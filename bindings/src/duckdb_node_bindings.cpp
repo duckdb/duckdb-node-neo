@@ -2099,6 +2099,7 @@ private:
     }
     // Set the default duckdb_api value for the bindings. Can be overridden.
     if (duckdb_set_config(config, "duckdb_api", DEFAULT_DUCKDB_API)) {
+      duckdb_destroy_config(&config);
       throw Napi::Error::New(env, "Failed to set duckdb_api");
     }
     return CreateExternalForConfig(env, config);
