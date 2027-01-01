@@ -461,70 +461,89 @@ suite('hugeint', () => {
  * to be stored anyway or wrap around, and an invalid width or scale could crash.
  */
 suite('decimal', () => {
-  async function expectBoth(
-    decimal: duckdb.Decimal,
-    check: (fn: () => void) => void
+  // Runs the checks against create_decimal and bind_decimal, with one prepared
+  // statement for the whole test: opening a database per case is slow.
+  async function withDecimalChecks(
+    fn: (checks: {
+      expectAccepted: (decimal: duckdb.Decimal) => void;
+      expectRangeError: (decimal: duckdb.Decimal, message: string) => void;
+    }) => void
   ) {
-    check(() => duckdb.create_decimal(decimal));
     await withConnection(async (connection) => {
       const prepared = await duckdb.prepare(connection, 'select ? as v');
-      check(() => duckdb.bind_decimal(prepared, 1, decimal));
-    });
-  }
-  async function expectRangeError(decimal: duckdb.Decimal, message: string) {
-    await expectBoth(decimal, (fn) => {
-      expect(fn).toThrowError(RangeError);
-      expect(fn).toThrowError(message);
+      const entryPoints = [
+        (decimal: duckdb.Decimal) => duckdb.create_decimal(decimal),
+        (decimal: duckdb.Decimal) => duckdb.bind_decimal(prepared, 1, decimal),
+      ];
+      fn({
+        expectAccepted: (decimal) => {
+          for (const entryPoint of entryPoints) {
+            expect(() => entryPoint(decimal)).not.toThrow();
+          }
+        },
+        expectRangeError: (decimal, message) => {
+          for (const entryPoint of entryPoints) {
+            expect(() => entryPoint(decimal)).toThrowError(RangeError);
+            expect(() => entryPoint(decimal)).toThrowError(message);
+          }
+        },
+      });
     });
   }
 
   test('value at and past the ends of every width', async () => {
-    for (let width = 1; width <= 38; width++) {
-      const max = 10n ** BigInt(width) - 1n;
-      for (const value of [max, -max]) {
-        const decimal = { width, scale: 0, value };
-        await expectBoth(decimal, (fn) => expect(fn).not.toThrow());
-        expect(
-          duckdb.get_decimal(duckdb.create_decimal(decimal))
-        ).toStrictEqual(decimal);
+    await withDecimalChecks(({ expectAccepted, expectRangeError }) => {
+      for (let width = 1; width <= 38; width++) {
+        const max = 10n ** BigInt(width) - 1n;
+        for (const value of [max, -max]) {
+          const decimal = { width, scale: 0, value };
+          expectAccepted(decimal);
+          expect(
+            duckdb.get_decimal(duckdb.create_decimal(decimal))
+          ).toStrictEqual(decimal);
+        }
+        for (const value of [max + 1n, -max - 1n]) {
+          expectRangeError(
+            { width, scale: 0, value },
+            `value out of DECIMAL(${width}, 0) range`
+          );
+        }
       }
-      for (const value of [max + 1n, -max - 1n]) {
-        await expectRangeError(
-          { width, scale: 0, value },
-          `value out of DECIMAL(${width}, 0) range`
-        );
-      }
-    }
+    });
   });
   test('value that fits a hugeint but not 64 bits', async () => {
-    for (const value of [2n ** 64n, 2n ** 64n + 5n, -(2n ** 64n)]) {
-      await expectRangeError(
-        { width: 18, scale: 2, value },
-        'value out of DECIMAL(18, 2) range'
-      );
-    }
-    for (const value of [2n ** 127n - 1n, -(2n ** 127n)]) {
-      await expectRangeError(
-        { width: 38, scale: 0, value },
-        'value out of DECIMAL(38, 0) range'
-      );
-    }
+    await withDecimalChecks(({ expectRangeError }) => {
+      for (const value of [2n ** 64n, 2n ** 64n + 5n, -(2n ** 64n)]) {
+        expectRangeError(
+          { width: 18, scale: 2, value },
+          'value out of DECIMAL(18, 2) range'
+        );
+      }
+      for (const value of [2n ** 127n - 1n, -(2n ** 127n)]) {
+        expectRangeError(
+          { width: 38, scale: 0, value },
+          'value out of DECIMAL(38, 0) range'
+        );
+      }
+    });
   });
   test('width', async () => {
-    for (const width of [0, 39, 255]) {
-      await expectRangeError(
-        { width, scale: 0, value: 0n },
-        'width out of DECIMAL range'
-      );
-    }
+    await withDecimalChecks(({ expectRangeError }) => {
+      for (const width of [0, 39, 255]) {
+        expectRangeError(
+          { width, scale: 0, value: 0n },
+          'width out of DECIMAL range'
+        );
+      }
+    });
   });
   test('scale', async () => {
-    await expectRangeError(
-      { width: 3, scale: 4, value: 1n },
-      'scale out of DECIMAL(3) range'
-    );
-    await expectBoth({ width: 3, scale: 3, value: 1n }, (fn) =>
-      expect(fn).not.toThrow()
-    );
+    await withDecimalChecks(({ expectAccepted, expectRangeError }) => {
+      expectRangeError(
+        { width: 3, scale: 4, value: 1n },
+        'scale out of DECIMAL(3) range'
+      );
+      expectAccepted({ width: 3, scale: 3, value: 1n });
+    });
   });
 });
