@@ -25,23 +25,35 @@ public:
 
 protected:
 
-  // Runs on the JS thread. Throwing a Napi::Error rejects the promise.
+  // Runs on the JS thread. Throwing a Napi::Error rejects the promise. Also runs
+  // when the env is stopping, where it throws; it must free or hand over what
+  // Execute created either way, which CreateExternal does.
   virtual Napi::Value Result() = 0;
 
   void OnOK() override {
     try {
-      deferred_->Resolve(Result());
+      auto result = Result();
+      if (deferred_) {
+        deferred_->Resolve(result);
+      }
     } catch (const Napi::Error &e) {
-      deferred_->Reject(e.Value());
+      Reject(e);
     }
   }
 
   void OnError(const Napi::Error &e) override {
-    deferred_->Reject(e.Value());
+    Reject(e);
   }
 
 private:
 
+  void Reject(const Napi::Error &e) {
+    if (deferred_) {
+      deferred_->Reject(e.Value());
+    }
+  }
+
+  // Empty if the env stopped between Queue() and Promise().
   std::optional<Napi::Promise::Deferred> deferred_;
 
 };

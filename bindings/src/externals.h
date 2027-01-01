@@ -12,9 +12,18 @@
 
 // Externals
 
+// Takes ownership of data, even if it throws: if the external can't be created,
+// which happens when the env is stopping, the finalizer runs at once.
 template<typename T, typename Finalizer>
 Napi::External<T> CreateExternal(Napi::Env env, const napi_type_tag &type_tag, T *data, Finalizer finalizer) {
-  auto external = Napi::External<T>::New(env, data, finalizer);
+  Napi::External<T> external;
+  try {
+    external = Napi::External<T>::New(env, data, finalizer);
+  } catch (const Napi::Error &) {
+    finalizer(env, data);
+    throw;
+  }
+  // If this throws, the external already owns data.
   external.TypeTag(&type_tag);
   return external;
 }

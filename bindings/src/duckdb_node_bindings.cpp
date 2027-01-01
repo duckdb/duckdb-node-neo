@@ -27,7 +27,7 @@ class DuckDBNodeAddon : public Napi::Addon<DuckDBNodeAddon> {
 
 public:
 
-  DuckDBNodeAddon(Napi::Env env, Napi::Object exports) : ref_reaper(std::make_shared<NapiRefReaper>(env)) {
+  DuckDBNodeAddon(Napi::Env env, Napi::Object exports) : ref_reaper(NapiRefReaper::New(env)) {
     DefineAddon(exports, {
       InstanceValue("sizeof_bool", Napi::Number::New(env, sizeof(bool))),
 

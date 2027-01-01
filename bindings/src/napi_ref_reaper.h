@@ -68,24 +68,22 @@ class NapiRefReaper {
 
 public:
 
-  explicit NapiRefReaper(Napi::Env env) : js_thread_id(std::this_thread::get_id()), alive(true) {
-    tsfn = Napi::ThreadSafeFunction::New(
-      env,
-      Napi::Function::New(env, [](const Napi::CallbackInfo&) {}), // never called; the work is in the call's own callback
-      "DuckDBNapiRefReaper",
-      0, // unlimited queue: releasing a reference must never block a DuckDB thread
-      1  // initial thread count
-    );
-    // Reaping references should not by itself keep the process alive.
-    tsfn.Unref(env);
+  // The env cleanup hook shares ownership, so the reaper lives at least until
+  // the hook runs, even if the addon fails to load because the env is stopping.
+  static std::shared_ptr<NapiRefReaper> New(Napi::Env env) {
+    std::shared_ptr<NapiRefReaper> reaper(new NapiRefReaper(env));
     // Release the thread-safe function from an env cleanup hook rather than only
     // from ~DuckDBNodeAddon. An unreleased thread-safe function keeps its env
     // from finishing teardown, and the addon destructor runs as part of that
     // teardown, so relying on it alone deadlocks: the env waits for a release
     // that only happens once the env has torn down. A worker thread then never
     // exits. Cleanup hooks run before that point, which breaks the cycle.
-    env.AddCleanupHook([this]() { Shutdown(); });
+    env.AddCleanupHook([reaper]() { reaper->Shutdown(); });
+    return reaper;
   }
+
+  NapiRefReaper(const NapiRefReaper &) = delete;
+  NapiRefReaper &operator=(const NapiRefReaper &) = delete;
 
   bool OnJSThread() const {
     return std::this_thread::get_id() == js_thread_id;
@@ -148,6 +146,18 @@ public:
   }
 
 private:
+
+  explicit NapiRefReaper(Napi::Env env) : js_thread_id(std::this_thread::get_id()), alive(true) {
+    tsfn = Napi::ThreadSafeFunction::New(
+      env,
+      Napi::Function::New(env, [](const Napi::CallbackInfo&) {}), // never called; the work is in the call's own callback
+      "DuckDBNapiRefReaper",
+      0, // unlimited queue: releasing a reference must never block a DuckDB thread
+      1  // initial thread count
+    );
+    // Reaping references should not by itself keep the process alive.
+    tsfn.Unref(env);
+  }
 
   // The reference can no longer be deleted safely from any thread, so leaking it
   // is the only correct option. This happens only once the env is going away,
