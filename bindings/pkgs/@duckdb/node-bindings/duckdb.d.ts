@@ -1171,15 +1171,36 @@ export function pending_prepared(prepared_statement: PreparedStatement): Pending
 export function destroy_pending_sync(pending_result: PendingResult): void;
 
 // DUCKDB_C_API const char *duckdb_pending_error(duckdb_pending_result pending_result);
+/**
+ * Returns an empty string if there is no error.
+ *
+ * Throws "Pending result already executed" once execute_pending has been
+ * called. If the query fails after that, the promise execute_pending returned
+ * rejects with the error or, for a streaming result, fetch_chunk does.
+ */
 export function pending_error(pending_result: PendingResult): string;
 
 // DUCKDB_C_API duckdb_pending_state duckdb_pending_execute_task(duckdb_pending_result pending_result);
+/**
+ * Throws "Pending result already executed" once execute_pending has been
+ * called.
+ */
 export function pending_execute_task(pending_result: PendingResult): PendingState;
 
 // DUCKDB_C_API duckdb_pending_state duckdb_pending_execute_check_state(duckdb_pending_result pending_result);
+/**
+ * Throws "Pending result already executed" once execute_pending has been
+ * called.
+ */
 export function pending_execute_check_state(pending_resulit: PendingResult): PendingState;
 
 // DUCKDB_C_API duckdb_state duckdb_execute_pending(duckdb_pending_result pending_result, duckdb_result *out_result);
+/**
+ * Can be called once for each pending result, whether or not it succeeds.
+ *
+ * Throws, rather than returning a rejected promise, if the pending result has
+ * been destroyed or already executed.
+ */
 export function execute_pending(pending_result: PendingResult): Promise<Result>;
 
 // DUCKDB_C_API bool duckdb_pending_execution_is_finished(duckdb_pending_state pending_state);

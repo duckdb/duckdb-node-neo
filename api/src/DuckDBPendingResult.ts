@@ -42,6 +42,11 @@ export class DuckDBPendingResult {
   public [Symbol.dispose]() {
     this.closeSync();
   }
+  /**
+   * Runs one task on this thread, and returns the state of the result.
+   *
+   * Throws if the query fails, or once getting the result has started.
+   */
   public runTask(): DuckDBPendingResultState {
     const pending_state = duckdb.pending_execute_task(this.pending_result);
     switch (pending_state) {
@@ -61,11 +66,23 @@ export class DuckDBPendingResult {
         throw new Error(`Unexpected pending state: ${pending_state}`);
     }
   }
+  /**
+   * Runs tasks until the result is ready. Rejects if the query fails, or if
+   * getting the result has started.
+   */
   public async runAllTasks(): Promise<void> {
     while (this.runTask() !== DuckDBPendingResultState.RESULT_READY) {
       await sleep(1);
     }
   }
+  /**
+   * Gets the result. Runs any remaining tasks first, unless the result is
+   * streaming: then they run as its rows are read, and a query that fails can
+   * reject there instead of here.
+   *
+   * The result can be gotten once, by this method or one of the `read` methods,
+   * whether or not that succeeds. Getting it again rejects.
+   */
   public async getResult(): Promise<DuckDBResult> {
     return createResult(
       await duckdb.execute_pending(this.pending_result),

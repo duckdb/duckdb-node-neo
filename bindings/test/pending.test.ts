@@ -6,6 +6,17 @@ import { data } from './utils/expectedVectors';
 import { sleep } from './utils/sleep';
 import { withConnection } from './utils/withConnection';
 
+// Every binding that uses a pending result, except destroy_pending_sync, throws
+// before returning.
+function expectAllThrow(pending: duckdb.PendingResult, message: string) {
+  expect(() => duckdb.pending_execute_task(pending)).toThrow(message);
+  expect(() => duckdb.pending_execute_check_state(pending)).toThrow(message);
+  expect(() => duckdb.pending_error(pending)).toThrow(message);
+  expect(() => duckdb.execute_pending(pending)).toThrow(message);
+}
+
+const alreadyExecuted = 'Pending result already executed';
+
 suite('pending', () => {
   test('throws for a destroyed prepared statement', async () => {
     await withConnection(async (connection) => {
@@ -91,6 +102,94 @@ suite('pending', () => {
 
       expect(pending_state).toBe(duckdb.PendingState.ERROR);
       expect(duckdb.pending_error(pending)).toBe('INTERRUPT Error: Interrupted!');
+    });
+  });
+  for (const streaming of [false, true]) {
+    test(`use during and after execute throws${streaming ? ' (streaming)' : ''}`, async () => {
+      await withConnection(async (connection) => {
+        const prepared = await duckdb.prepare(connection, 'select 11 as a');
+        const pending = streaming
+          ? duckdb.pending_prepared_streaming(prepared)
+          : duckdb.pending_prepared(prepared);
+        const resultPromise = duckdb.execute_pending(pending);
+        expectAllThrow(pending, alreadyExecuted);
+        const result = await resultPromise;
+        expectAllThrow(pending, alreadyExecuted);
+        // The first execute is unaffected.
+        const chunk = await duckdb.fetch_chunk(result);
+        expect(duckdb.data_chunk_get_size(chunk!)).toBe(1);
+      });
+    });
+  }
+  test('use after a failed execute throws', async () => {
+    await withConnection(async (connection) => {
+      const prepared = await duckdb.prepare(connection, `select error('boom') from range(3)`);
+      const pending = duckdb.pending_prepared(prepared);
+      await expect(duckdb.execute_pending(pending)).rejects.toThrow('Invalid Input Error: boom');
+      expectAllThrow(pending, alreadyExecuted);
+    });
+  });
+  test('use after execute throws when a streaming query fails in fetch_chunk', async () => {
+    await withConnection(async (connection) => {
+      const prepared = await duckdb.prepare(connection, `select error('boom') from range(3)`);
+      const pending = duckdb.pending_prepared_streaming(prepared);
+      const result = await duckdb.execute_pending(pending);
+      await expect(duckdb.fetch_chunk(result)).rejects.toThrow('Invalid Input Error: boom');
+      expectAllThrow(pending, alreadyExecuted);
+    });
+  });
+  test('use after an interrupted execute throws', async () => {
+    await withConnection(async (connection) => {
+      const prepared = await duckdb.prepare(
+        connection,
+        'select count(*) from range(1_000_000_000) a(x), range(1_000) b(y) where x % 7 = y % 5',
+      );
+      const pending = duckdb.pending_prepared(prepared);
+      const resultPromise = duckdb.execute_pending(pending);
+      // Repeat, in case an interrupt before the worker starts is lost.
+      const interval = setInterval(() => duckdb.interrupt(connection), 10);
+      try {
+        await expect(resultPromise).rejects.toThrow('INTERRUPT Error: Interrupted!');
+      } finally {
+        clearInterval(interval);
+      }
+      expectAllThrow(pending, alreadyExecuted);
+    });
+  });
+  test('destroyed takes precedence over already executed', async () => {
+    await withConnection(async (connection) => {
+      const prepared = await duckdb.prepare(connection, 'select 11 as a');
+      const pending = duckdb.pending_prepared(prepared);
+      const resultPromise = duckdb.execute_pending(pending);
+      expectAllThrow(pending, alreadyExecuted);
+      duckdb.destroy_pending_sync(pending);
+      expectAllThrow(pending, 'Pending result destroyed');
+      await resultPromise;
+      expectAllThrow(pending, 'Pending result destroyed');
+    });
+  });
+  test('pending_error without an error is empty', async () => {
+    await withConnection(async (connection) => {
+      const prepared = await duckdb.prepare(connection, 'select 11 as a');
+      const pending = duckdb.pending_prepared(prepared);
+      expect(duckdb.pending_error(pending)).toBe('');
+      await duckdb.execute_pending(pending);
+    });
+  });
+  test('a failed task leaves the error readable, then execute rejects with it', async () => {
+    await withConnection(async (connection) => {
+      const prepared = await duckdb.prepare(connection, `select error('boom') from range(3)`);
+      const pending = duckdb.pending_prepared(prepared);
+      const { ERROR, RESULT_READY } = duckdb.PendingState;
+      let pending_state = duckdb.pending_execute_task(pending);
+      while (pending_state !== ERROR && pending_state !== RESULT_READY) {
+        await sleep(0); // yield to allow progress
+        pending_state = duckdb.pending_execute_task(pending);
+      }
+      expect(pending_state).toBe(ERROR);
+      expect(duckdb.pending_error(pending)).toBe('Invalid Input Error: boom');
+      await expect(duckdb.execute_pending(pending)).rejects.toThrow('Invalid Input Error: boom');
+      expectAllThrow(pending, alreadyExecuted);
     });
   });
   // TODO: query progress?

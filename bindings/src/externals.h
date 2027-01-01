@@ -736,11 +736,14 @@ inline duckdb_logical_type GetLogicalTypeFromExternal(Napi::Env env, Napi::Value
 // A pending result can be destroyed explicitly while execute_pending is still
 // using it on a worker thread. The worker counts itself in in_flight; an explicit
 // destroy then only sets destroy_requested, and the last worker to finish
-// destroys it. Both fields are only touched on the JS thread.
+// destroys it. executed is set when execute_pending is called, and never
+// cleared: DuckDB allows one execute, whether or not it succeeds. These fields
+// are only touched on the JS thread.
 struct duckdb_pending_result_holder {
   duckdb_pending_result pending_result;
   uint32_t in_flight;
   bool destroy_requested;
+  bool executed;
 };
 
 inline void DestroyPendingResultOfHolder(duckdb_pending_result_holder *pending_result_holder_ptr) {
@@ -774,7 +777,7 @@ inline void FinalizePendingResultHolder(Napi::BasicEnv, duckdb_pending_result_ho
 }
 
 inline Napi::External<duckdb_pending_result_holder> CreateExternalForPendingResult(Napi::Env env, duckdb_pending_result pending_result) {
-  auto pending_result_holder_ptr = new duckdb_pending_result_holder { pending_result, 0, false };
+  auto pending_result_holder_ptr = new duckdb_pending_result_holder { pending_result, 0, false, false };
   return CreateExternal<duckdb_pending_result_holder>(env, PendingResultTypeTag, pending_result_holder_ptr, FinalizePendingResultHolder);
 }
 
@@ -782,11 +785,15 @@ inline duckdb_pending_result_holder *GetPendingResultHolderFromExternal(Napi::En
   return GetDataFromExternal<duckdb_pending_result_holder>(env, PendingResultTypeTag, value, "Invalid pending result argument");
 }
 
-// Throws if the pending result has been destroyed, or its destroy requested.
+// Throws if the pending result has been destroyed, or its destroy requested,
+// then if execute_pending has been called.
 inline duckdb_pending_result GetPendingResultFromExternal(Napi::Env env, Napi::Value value) {
   auto pending_result_holder_ptr = GetPendingResultHolderFromExternal(env, value);
   if (pending_result_holder_ptr->destroy_requested) {
     throw Napi::Error::New(env, "Pending result destroyed");
+  }
+  if (pending_result_holder_ptr->executed) {
+    throw Napi::Error::New(env, "Pending result already executed");
   }
   return pending_result_holder_ptr->pending_result;
 }
