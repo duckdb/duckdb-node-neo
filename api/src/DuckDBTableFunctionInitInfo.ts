@@ -19,8 +19,10 @@ export class DuckDBTableFunctionInitInfo {
     return duckdb.init_get_bind_data(this.init_info);
   }
   /**
-   * The number of columns the scan has been asked for, which is all of them
-   * unless the function opted into projection pushdown.
+   * The number of projected columns, which are the result columns the query
+   * uses, including in filters. With projection pushdown, the output chunk has
+   * only these columns, in the order `getColumnIndexes` returns. Without it, the
+   * output chunk has every result column.
    */
   public get columnCount(): number {
     return this.getColumnCount();
