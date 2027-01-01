@@ -12,6 +12,9 @@
 //   load              terminated while it loads the addon
 //   sync_calls        terminated while it makes only synchronous calls
 //   callback          stopped, both ways, during a query that calls a JS function
+//   thrown_value      stopped, both ways, while a value thrown by a JS function is
+//                     converted to a string
+//   thrown_values     terminated while a JS function keeps failing queries
 //   main_exit         this process exits, with code 7, during a Worker's query
 //   read <file>       used by the above: reads the file from another process
 
@@ -177,12 +180,23 @@ async function runResultMemory() {
   await checkCanQuery();
 }
 
-async function runCallback() {
+async function runCallback(scenario) {
   for (const how of ['terminate', 'exit']) {
-    const code = await runWorker({ scenario: 'callback', how }, how === 'terminate' ? 5 : undefined);
-    expectCode(`callback, ${how}`, code, how === 'terminate' ? terminatedCode : exitedCode);
+    const code = await runWorker({ scenario, how }, how === 'terminate' ? 5 : undefined);
+    expectCode(`${scenario}, ${how}`, code, how === 'terminate' ? terminatedCode : exitedCode);
   }
   await checkCanQuery();
+}
+
+// Registers js_func, which takes and returns a BIGINT.
+function registerScalarFunction(connection, func) {
+  const bigint = duckdb.create_logical_type(duckdb.Type.BIGINT);
+  const scalar_function = duckdb.create_scalar_function();
+  duckdb.scalar_function_set_name(scalar_function, 'js_func');
+  duckdb.scalar_function_add_parameter(scalar_function, bigint);
+  duckdb.scalar_function_set_return_type(scalar_function, bigint);
+  duckdb.scalar_function_set_function(scalar_function, func);
+  duckdb.register_scalar_function(connection, scalar_function);
 }
 
 const workerScenarios = {
@@ -218,13 +232,8 @@ const workerScenarios = {
   },
   async callback({ how }) {
     const connection = await connect();
-    const bigint = duckdb.create_logical_type(duckdb.Type.BIGINT);
-    const scalar_function = duckdb.create_scalar_function();
-    duckdb.scalar_function_set_name(scalar_function, 'js_func');
-    duckdb.scalar_function_add_parameter(scalar_function, bigint);
-    duckdb.scalar_function_set_return_type(scalar_function, bigint);
     let calls = 0;
-    duckdb.scalar_function_set_function(scalar_function, () => {
+    registerScalarFunction(connection, () => {
       if (++calls === 10) {
         if (how === 'exit') {
           process.exit(exitedCode);
@@ -232,9 +241,33 @@ const workerScenarios = {
         parentPort.postMessage('started');
       }
     });
-    duckdb.register_scalar_function(connection, scalar_function);
     // Never finishes on its own.
     await duckdb.query(connection, 'select sum(js_func(range)) from range(1000000000000)');
+  },
+  async thrown_value({ how }) {
+    const connection = await connect();
+    registerScalarFunction(connection, () => {
+      throw {
+        toString() {
+          if (how === 'exit') {
+            process.exit(exitedCode);
+          }
+          parentPort.postMessage('started');
+          for (;;); // Until terminated.
+        },
+      };
+    });
+    await duckdb.query(connection, 'select js_func(1)');
+  },
+  async thrown_values() {
+    const connection = await connect();
+    registerScalarFunction(connection, () => {
+      throw 'boom';
+    });
+    parentPort.postMessage('started');
+    for (;;) {
+      await duckdb.query(connection, 'select js_func(1)').catch(() => {});
+    }
   },
   async slow_query() {
     const connection = await connect();
@@ -258,12 +291,12 @@ async function main() {
   }
   if (scenario === 'load') {
     await runStoppedAtVariedPoints(scenario, 150);
-  } else if (scenario === 'sync_calls') {
+  } else if (scenario === 'sync_calls' || scenario === 'thrown_values') {
     await runStoppedAtVariedPoints(scenario, 30);
   } else if (scenario === 'result_memory') {
     await runResultMemory();
-  } else if (scenario === 'callback') {
-    await runCallback();
+  } else if (scenario === 'callback' || scenario === 'thrown_value') {
+    await runCallback(scenario);
   } else if (operations[scenario]) {
     await runOperation(scenario);
   } else {

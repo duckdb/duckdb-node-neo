@@ -96,6 +96,22 @@ suite('worker stopped', () => {
       signal: null,
     });
   });
+  test('while converting a value thrown by a JS function', { timeout: testTimeoutMs }, async () => {
+    expect(await runFixture('thrown_value')).toEqual({
+      stdout: 'done',
+      stderr: '',
+      code: 0,
+      signal: null,
+    });
+  });
+  test('during queries that a JS function fails', { timeout: testTimeoutMs }, async () => {
+    expect(await runFixture('thrown_values')).toEqual({
+      stdout: 'done',
+      stderr: '',
+      code: 0,
+      signal: null,
+    });
+  });
   test('by the main thread exiting during its query', { timeout: testTimeoutMs }, async () => {
     expect(await runFixture('main_exit')).toEqual({
       stdout: '',

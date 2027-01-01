@@ -6,6 +6,7 @@
 #include <condition_variable>
 #include <memory>
 #include <mutex>
+#include <string>
 
 // A JS function that DuckDB invokes from its own threads.
 //
@@ -49,6 +50,26 @@ struct DuckDBThreadCallbackCall {
   bool done;
 };
 
+// What to report for something thrown by a JS function: its message, if that is a
+// non-empty string, or else the thrown value converted to a string. If that fails
+// or is empty too, this is a fixed message.
+//
+// The conversion can run JS. Whatever that throws is caught and cleared here.
+inline std::string GetThrownMessage(const Napi::Error &error) {
+  std::string message = error.Message();
+  if (message.empty()) {
+    try {
+      message = error.Value().ToString().Utf8Value();
+    } catch (...) {
+      // For example a symbol, a toString that throws, or an env that is stopping.
+    }
+  }
+  if (message.empty()) {
+    message = "JS function failed without an error message";
+  }
+  return message;
+}
+
 template <typename Traits>
 void DuckDBThreadCallbackDispatch(Napi::Env env, Napi::Function callback, std::nullptr_t *,
                                   DuckDBThreadCallbackCall<Traits> *call) {
@@ -59,7 +80,7 @@ void DuckDBThreadCallbackDispatch(Napi::Env env, Napi::Function callback, std::n
     try {
       Traits::Call(env, callback, call->payload);
     } catch (const Napi::Error &error) {
-      Traits::SetError(call->payload, error.Message().c_str());
+      Traits::SetError(call->payload, GetThrownMessage(error).c_str());
     }
   }
   {
