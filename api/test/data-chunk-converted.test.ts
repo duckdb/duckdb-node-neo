@@ -233,3 +233,19 @@ test('a short columns array is refused rather than left unwritten', () => {
     chunk.setColumnsConverted([[1, 2], ['x', 'y']], JSToDuckDBValueConverter)
   ).not.toThrow();
 });
+
+test('a number that does not fit a DECIMAL is refused', () => {
+  const chunk = DuckDBDataChunk.create([DECIMAL(3, 0)]);
+  for (const [value, message] of [
+    [1000, `1000 can't be converted to DECIMAL(3, 0)`],
+    [1000n, 'value out of DECIMAL(3, 0) range'],
+  ] as const) {
+    let error: unknown;
+    try {
+      chunk.setRowsConverted([[value]], JSToDuckDBValueConverter);
+    } catch (e) {
+      error = e;
+    }
+    expect((error as Error).cause).toEqual(new RangeError(message));
+  }
+});
