@@ -31,6 +31,9 @@ const expectedMessages = {
   type_error_empty_message: 'TypeError',
   error_non_string_message: 'Error: 42',
   empty_string: fallback,
+  // DuckDB reads messages up to the first NUL.
+  string_leading_nul: fallback,
+  error_leading_nul: 'TypeError: ',
   symbol: fallback,
   null_prototype: fallback,
   to_string_throws: fallback,

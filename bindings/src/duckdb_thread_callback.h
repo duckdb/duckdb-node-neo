@@ -52,14 +52,15 @@ struct DuckDBThreadCallbackCall {
 
 // What to report for something thrown by a JS function: its message, if that is a
 // non-empty string, or else the thrown value converted to a string. If that fails
-// or is empty too, this is a fixed message.
+// or is empty too, this is a fixed message. Messages end at the first NUL, because
+// DuckDB takes them as C strings.
 //
 // The conversion can run JS. Whatever that throws is caught and cleared here.
 inline std::string GetThrownMessage(const Napi::Error &error) {
-  std::string message = error.Message();
+  std::string message = error.Message().c_str();
   if (message.empty()) {
     try {
-      message = error.Value().ToString().Utf8Value();
+      message = error.Value().ToString().Utf8Value().c_str();
     } catch (...) {
       // For example a symbol, a toString that throws, or an env that is stopping.
     }
