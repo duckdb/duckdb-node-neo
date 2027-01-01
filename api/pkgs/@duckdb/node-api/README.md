@@ -360,7 +360,9 @@ streaming result open, appending fails at the next flush, and the rows
 appended since the last successful flush are lost. Read the result to the
 end or close it before appending, or append on a separate connection.
 Close appenders explicitly too: one that is flushed when it's garbage
-collected can't report a failure.
+collected can't report a failure. That flush also can't call JS functions,
+so if the table uses one, for example in a check constraint, the rows are
+lost.
 
 ### Close with `using`
 

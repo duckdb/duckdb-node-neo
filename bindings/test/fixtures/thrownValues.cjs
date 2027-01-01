@@ -1,10 +1,12 @@
 // Fails queries by throwing various values from one callback of a JS function,
 // and prints the message of each failure.
 //
-// Run as: node thrownValues.cjs <family> <stage>, for example scalar main, with
-// the bindings package resolvable from the working directory. Prints a JSON object
-// from each key of thrownValues to the message. A thrown value that isn't handled
-// hangs its query, or leaves an exception pending, which Node reports on stderr.
+// Run as: node thrownValues.cjs <family> <stage> [direct], for example scalar main,
+// with the bindings package resolvable from the working directory. With direct,
+// the query and its callback run on the JS thread; this works for every stage but
+// bind. Prints a JSON object from each key of thrownValues to the message. A
+// thrown value that isn't handled hangs its query, or leaves an exception pending,
+// which Node reports on stderr.
 
 const fs = require('node:fs');
 const os = require('node:os');
@@ -118,13 +120,50 @@ const families = {
   },
 };
 
+// Runs the query on the JS thread. Without the settings made in main, another
+// thread could run parts of it.
+let onJSThread = false;
+async function queryDirectly(connection, sql) {
+  const prepared = await duckdb.prepare(connection, sql);
+  let pending;
+  onJSThread = true;
+  try {
+    pending = duckdb.pending_prepared(prepared);
+    for (;;) {
+      const state = duckdb.pending_execute_task(pending);
+      if (state === duckdb.PendingState.ERROR) {
+        throw new Error(duckdb.pending_error(pending));
+      }
+      if (state === duckdb.PendingState.RESULT_READY) {
+        return;
+      }
+    }
+  } finally {
+    onJSThread = false;
+    if (pending) {
+      duckdb.destroy_pending_sync(pending);
+    }
+    duckdb.destroy_prepare_sync(prepared);
+  }
+}
+
 async function main() {
-  const [family, stage] = process.argv.slice(2);
+  const [family, stage, mode] = process.argv.slice(2);
+  const direct = mode === 'direct';
   const { register, query } = families[family];
   const db = await duckdb.open();
   const connection = await duckdb.connect(db);
+  if (direct) {
+    await duckdb.query(connection, 'SET threads = 1');
+    // DuckDB opens and finalizes COPY files on these.
+    await duckdb.query(connection, 'SET async_threads = 0');
+  }
+  const runQuery = direct ? queryDirectly : duckdb.query;
   let createValue;
   register(connection, stage, () => {
+    if (onJSThread !== direct) {
+      throw new Error(`called ${onJSThread ? 'directly' : 'from another thread'}`);
+    }
     throw createValue();
   });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'duckdb-thrown-values-'));
@@ -132,7 +171,7 @@ async function main() {
   try {
     for (const [name, create] of Object.entries(thrownValues)) {
       createValue = create;
-      messages[name] = await duckdb.query(connection, query(dir)).then(
+      messages[name] = await runQuery(connection, query(dir)).then(
         () => 'no error',
         (error) => error.message,
       );
