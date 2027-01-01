@@ -1,11 +1,15 @@
 // Stops a Worker while it is using the bindings, then checks that this process
-// can carry on. Without the handling of a stopping env, these abort the process
-// or keep the Worker's database open.
+// can carry on. Without the handling of a stopping env, these abort the process,
+// or leak what the operation in flight created.
 //
 // Run as: node workerStopped.cjs <scenario>, with the bindings package
 // resolvable from the working directory. The scenarios are:
 //   <operation>       the Worker is stopped with that operation in flight,
 //                     first by terminate(), then by its own process.exit()
+//                     Detects a leak that keeps the database open
+//   result_memory     terminated during queries with large results. Detects
+//                     leaked results
+//   load              terminated while it loads the addon
 //   sync_calls        terminated while it makes only synchronous calls
 //   callback          stopped, both ways, during a query that calls a JS function
 //   main_exit         this process exits, with code 7, during a Worker's query
@@ -17,7 +21,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { Worker, isMainThread, parentPort, workerData } = require('node:worker_threads');
 
-const duckdb = require('@duckdb/node-bindings');
+// The load scenario's Worker requires this itself, once it has said so.
+const duckdb = workerData?.scenario === 'load' ? undefined : require('@duckdb/node-bindings');
 
 const slowQuery = 'select sum(sqrt(range)) from range(10000000)';
 const resultQuery = 'select range from range(100000)';
@@ -98,12 +103,17 @@ async function checkCanQuery(file) {
 }
 
 // Resolves with the exit code of a Worker. If terminateAfterMs is set, the
-// Worker is terminated that long after its message.
+// Worker is terminated that long after its message, plus data.spinUs, which is
+// spent spinning because timers are too coarse for it.
 function runWorker(data, terminateAfterMs) {
   return new Promise((resolve, reject) => {
     const worker = new Worker(__filename, { workerData: data });
     worker.on('message', () => {
-      if (terminateAfterMs !== undefined) {
+      const end = performance.now() + (data.spinUs ?? 0) / 1000;
+      while (performance.now() < end);
+      if (terminateAfterMs === 0) {
+        worker.terminate();
+      } else if (terminateAfterMs !== undefined) {
         setTimeout(() => worker.terminate(), terminateAfterMs);
       }
     });
@@ -143,10 +153,26 @@ async function runOperation(operation) {
   }
 }
 
-async function runSyncCalls() {
-  // Each is stopped at a different point.
-  for (let i = 0; i < 20; i++) {
-    expectCode('sync_calls', await runWorker({ scenario: 'sync_calls' }, i % 5), terminatedCode);
+// Stops Workers at different points of something short.
+async function runStoppedAtVariedPoints(scenario, count) {
+  for (let i = 0; i < count; i++) {
+    expectCode(scenario, await runWorker({ scenario, spinUs: (i % 30) * 50 }, 0), terminatedCode);
+  }
+  await checkCanQuery();
+}
+
+async function runResultMemory() {
+  // Each result takes 80 MB, so 2000 MB if all leak. Without a leak this can
+  // still grow by several hundred, which the allocator keeps.
+  const count = 25;
+  const limitMb = 1200;
+  const before = process.memoryUsage().rss;
+  for (let i = 0; i < count; i++) {
+    expectCode('result_memory', await runWorker({ scenario: 'large_result' }, 0), terminatedCode);
+  }
+  const grownMb = (process.memoryUsage().rss - before) / 1e6;
+  if (grownMb > limitMb) {
+    throw new Error(`result_memory: grew by ${Math.round(grownMb)} MB`);
   }
   await checkCanQuery();
 }
@@ -168,6 +194,17 @@ const workerScenarios = {
     if (how === 'exit') {
       process.exit(exitedCode);
     }
+    parentPort.postMessage('started');
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
+  },
+  async load() {
+    parentPort.postMessage('loading');
+    require('@duckdb/node-bindings');
+    setInterval(() => {}, 1000); // Until terminated.
+  },
+  async large_result() {
+    const connection = await connect();
+    duckdb.query(connection, 'select range from range(10000000)');
     parentPort.postMessage('started');
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
   },
@@ -219,8 +256,12 @@ async function main() {
   if (scenario === 'read') {
     return checkCanQuery(file);
   }
-  if (scenario === 'sync_calls') {
-    await runSyncCalls();
+  if (scenario === 'load') {
+    await runStoppedAtVariedPoints(scenario, 150);
+  } else if (scenario === 'sync_calls') {
+    await runStoppedAtVariedPoints(scenario, 30);
+  } else if (scenario === 'result_memory') {
+    await runResultMemory();
   } else if (scenario === 'callback') {
     await runCallback();
   } else if (operations[scenario]) {

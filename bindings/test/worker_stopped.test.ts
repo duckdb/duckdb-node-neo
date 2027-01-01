@@ -11,7 +11,7 @@ const fixturePath = fileURLToPath(
 );
 const bindingsRoot = fileURLToPath(new URL('..', import.meta.url));
 
-// Each scenario takes well under a second. This must stay below the per-test
+// Each scenario takes a few seconds at most. This must stay below the per-test
 // timeout, so that execFile, not vitest, kills a hung child.
 const exitTimeoutMs = 20000;
 const testTimeoutMs = 30000;
@@ -58,6 +58,22 @@ suite('worker stopped', () => {
     'deferred_close',
   ])('during %s', { timeout: testTimeoutMs }, async (scenario) => {
     expect(await runFixture(scenario)).toEqual({
+      stdout: 'done',
+      stderr: '',
+      code: 0,
+      signal: null,
+    });
+  });
+  test('during queries with large results', { timeout: testTimeoutMs }, async () => {
+    expect(await runFixture('result_memory')).toEqual({
+      stdout: 'done',
+      stderr: '',
+      code: 0,
+      signal: null,
+    });
+  });
+  test('while loading the addon', { timeout: testTimeoutMs }, async () => {
+    expect(await runFixture('load')).toEqual({
       stdout: 'done',
       stderr: '',
       code: 0,
