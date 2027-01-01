@@ -9,6 +9,7 @@ import { DuckDBVector } from './DuckDBVector';
 import { checkItemIndex } from './checkItemIndex';
 import { DuckDBValidity } from './DuckDBValidity';
 import {
+  checkDecimal,
   getDecimal32,
   getInt32,
   setInt32,
@@ -89,7 +90,11 @@ export class DuckDBDecimal32Vector extends DuckDBVector<DuckDBDecimalValue> {
   public override setItem(itemIndex: number, value: DuckDBDecimalValue | null) {
     checkItemIndex(itemIndex, this.itemCount);
     if (value != null) {
-      setInt32(this.dataView, itemIndex * 4, Number(value.value));
+      setInt32(
+        this.dataView,
+        itemIndex * 4,
+        Number(checkDecimal(value.value, this.decimalType))
+      );
       this.validity.setItemValid(itemIndex, true);
     } else {
       this.validity.setItemValid(itemIndex, false);

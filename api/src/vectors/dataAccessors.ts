@@ -295,6 +295,31 @@ function checkUInt128(value: bigint): bigint {
   return value;
 }
 
+const maxDecimalWidth = 38;
+
+/** The largest scaled value for each DECIMAL width: as many nines. */
+const maxDecimals = Array.from(
+  { length: maxDecimalWidth + 1 },
+  (_, width) => 10n ** BigInt(width) - 1n
+);
+const minDecimals = maxDecimals.map((max) => -max);
+
+/**
+ * Throws a `RangeError` if the scaled value has more digits than the width, which
+ * must be at most 38.
+ */
+export function checkDecimal(
+  value: bigint,
+  type: { width: number; scale: number }
+): bigint {
+  if (value > maxDecimals[type.width] || value < minDecimals[type.width]) {
+    throw new RangeError(
+      `value out of DECIMAL(${type.width}, ${type.scale}) range`
+    );
+  }
+  return value;
+}
+
 // function setInt8(dataView: DataView, offset: number, value: number) {
 //   dataView.setInt8(offset, value);
 // }

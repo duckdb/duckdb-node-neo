@@ -28,6 +28,7 @@ import {
   DuckDBVariantValue,
 } from '../values';
 import {
+  checkDecimal,
   getBytesFromBigNum,
   littleEndian,
   setInt128,
@@ -246,6 +247,10 @@ class VariantRowEncoder {
         // by them, and a VARIANT DECIMAL stores them alongside it.
         const decimal = asInstance(value, DuckDBDecimalValue);
         const { width, scale } = decimal;
+        if (width > 38) {
+          throw new Error(`DECIMAL width too large: ${width}`);
+        }
+        checkDecimal(decimal.value, decimal);
         const index = this.addNode(VariantLogicalType.DECIMAL);
         data.writeVarint(width);
         data.writeVarint(scale);
@@ -255,10 +260,8 @@ class VariantRowEncoder {
           data.write(4, setInt32, Number(decimal.value));
         } else if (width <= 18) {
           data.write(8, setInt64, decimal.value);
-        } else if (width <= 38) {
-          data.write(16, setInt128, decimal.value);
         } else {
-          throw new Error(`DECIMAL width too large: ${width}`);
+          data.write(16, setInt128, decimal.value);
         }
         return index;
       }

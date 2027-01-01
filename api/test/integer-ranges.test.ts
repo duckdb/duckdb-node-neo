@@ -1,6 +1,7 @@
 import { assert, describe, expect, test } from 'vitest';
 import {
   BIGINT,
+  DECIMAL,
   DuckDBDataChunk,
   DuckDBType,
   DuckDBValue,
@@ -13,7 +14,9 @@ import {
   UINTEGER,
   USMALLINT,
   UTINYINT,
+  VARIANT,
   decimalValue,
+  variantValue,
 } from '../src';
 import { withConnection } from './util/testHelpers';
 
@@ -117,6 +120,37 @@ describe('vector setItem range checks', () => {
       });
     });
   }
+
+  // One width for each storage size, which holds more than the width allows,
+  // and the largest width for each.
+  for (const width of [3, 4, 8, 9, 17, 18, 37, 38]) {
+    test(`DECIMAL(${width}, 1)`, () => {
+      const type = DECIMAL(width, 1);
+      const max = 10n ** BigInt(width) - 1n;
+      const chunk = chunkFor(type);
+      const vector = chunk.getColumnVector(0);
+      const ends = [
+        decimalValue(-max, width, 1),
+        decimalValue(max, width, 1),
+      ];
+      ends.forEach((value, index) => vector.setItem(index, value));
+      for (const value of [max + 1n, -max - 1n]) {
+        const write = () => vector.setItem(0, decimalValue(value, width, 1));
+        expect(write).toThrowError(RangeError);
+        expect(write).toThrowError(`value out of DECIMAL(${width}, 1) range`);
+      }
+      assert.deepEqual([vector.getItem(0), vector.getItem(1)], ends);
+    });
+  }
+
+  test('a DECIMAL in a VARIANT', () => {
+    const chunk = chunkFor(VARIANT);
+    const vector = chunk.getColumnVector(0);
+    const write = (value: bigint) =>
+      vector.setItem(0, variantValue(decimalValue(value, 3, 0), DECIMAL(3, 0)));
+    expect(() => write(1000n)).toThrowError('value out of DECIMAL(3, 0) range');
+    expect(() => write(999n)).not.toThrow();
+  });
 
   // Only the number-backed vectors can be handed a non-integer.
   for (const vectorCase of numberVectors) {
