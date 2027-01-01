@@ -1357,10 +1357,10 @@ const rows = reader.getRows();
 The main function is called repeatedly until it reports a row count of zero.
 Bind data is read-only during the scan; use init data to track progress.
 
-Init can read which result columns the query uses with `getColumnIndexes`.
+Init can read which result columns DuckDB asks for with `getColumnIndexes`.
 Setting `supportsProjectionPushdown: true` limits the output chunk to just
-those columns, in that order. Without it, the output chunk has every result
-column.
+those columns, in that order, and lets DuckDB leave out more of the columns the
+query doesn't use. Without it, the output chunk has every result column.
 
 For a scan that runs on several threads, set `maxThreads` from the init function
 and give each thread its own state with `localInitFunction`; the main function
