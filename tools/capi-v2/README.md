@@ -660,6 +660,9 @@ Three consequences:
   suited to us than V1's task pump: `result_step` returning `WAITING` is a natural yield point,
   with `result_wait` as the blocking fallback on a worker thread.
 
+With no `duckdb_query`, a string of several statements is ours to loop over; see
+[Running SQL with several statements](#running-sql-with-several-statements).
+
 Result metadata moves from per-column calls (`duckdb_column_name`, `duckdb_column_type`) to a
 `duckdb_v2_schema_handle` obtained once, with `schema_get_field` returning name and type together.
 `duckdb_v2_prepared_statement_*` is only four functions, because everything else moved to the
@@ -1032,6 +1035,40 @@ carries over unchanged in shape.
 One knock-on: `rowsChanged` is a synchronous getter today, straight from `duckdb_rows_changed`. V2
 reports it out of `duckdb_v2_result_drain(result, &out_rows_changed, err)`, which consumes the
 stream — so it becomes an async, state-changing call rather than a property.
+
+### Running SQL with several statements
+
+`DuckDBConnection.run(sql)` returns the *first* query's result when the SQL has several statements:
+`run('select 1; select 2')` gives 1. Everything else — `run` with values, `stream`, `start` — gives
+the last statement's, as DuckDB's Python, Go and Rust clients do. The cause is `duckdb_query`: inside
+DuckDB it builds a list of results, and V1 hands back only the head.
+
+V2 has no call that runs a whole string, so `run` has to walk the statement iterator itself, and
+each statement has its own result. **By default it should return the last statement's.** The V1 `run`
+stays as it is, documented in the node-api README: changing it would break callers shortly before
+they move to V2 anyway.
+
+**Keep the option of returning every result, for callers who ask for it.** V1 can't do that for
+`run(sql)`, but in V2 nothing stands in the way, so don't design it out. How it would look is
+undecided. Only one result can be open on a connection at a time, so the results would have to be
+either read into memory as the statements run, or handed over one by one, each finished before the
+next statement starts.
+
+Walking the iterator leaves four things to us (the first three checked against 2.0.1):
+
+- **Finish each statement before the next.** An undrained result refuses the next
+  `statement_execute` with `ERROR_RESOURCE_IN_USE`, and a side effect counts only once its result is
+  drained.
+- **SQL with no statements gives no result at all.** An empty string, only comments, or only `;`
+  yields an exhausted iterator. The V1 API returns an empty result with no columns
+  ([#654](https://github.com/duckdb/duckdb-node-neo/pull/654)), so the V2 one has to make its own.
+- **A syntax error can surface partway.** The iterator parses as it goes: `select 1; selec` yields
+  `select 1` before it fails. Running statements as they are yielded runs the ones before the error,
+  as `duckdb_query` does in 2.0; collecting them all first runs none.
+- **Concurrent calls can interleave.** `duckdb_query` holds the connection for the whole string, and
+  a loop does not, so two `run('begin; …; commit')` calls on one connection can mix. The
+  per-connection queue planned in [#584](https://github.com/duckdb/duckdb-node-neo/issues/584) should
+  treat one string as one operation.
 
 ### Value construction: one factory parameter
 
