@@ -430,26 +430,13 @@ inline duckdb_hugeint GetHugeIntFromBigInt(Napi::Env env, Napi::BigInt bigint) {
 
 inline Napi::BigInt MakeBigIntFromHugeInt(Napi::Env env, duckdb_hugeint hugeint) {
   int sign_bit = hugeint.upper < 0 ? 1 : 0;
-  size_t word_count = hugeint.upper == -1 ? 1 : 2;
-  uint64_t words[2];
-  bool carry = false;
-  words[0] = hugeint.lower;
+  // Negate in unsigned arithmetic, where the magnitude of the minimum fits.
+  uint64_t words[2] = { hugeint.lower, uint64_t(hugeint.upper) };
   if (sign_bit) {
-    words[0] = ~(words[0] - 1);
-    carry = words[0] == 0;
+    words[0] = ~words[0] + 1;
+    words[1] = ~words[1] + (words[0] == 0 ? 1 : 0);
   }
-  if (word_count > 1) {
-    words[1] = hugeint.upper;
-    if (sign_bit) {
-      if (carry) {
-        words[1] -= 1;
-      }
-      words[1] = ~words[1];
-    }
-  } else {
-    words[1] = 0;
-  }
-  return Napi::BigInt::New(env, sign_bit, word_count, words);
+  return Napi::BigInt::New(env, sign_bit, 2, words);
 }
 
 inline duckdb_uhugeint GetUHugeIntFromBigInt(Napi::Env env, Napi::BigInt bigint) {

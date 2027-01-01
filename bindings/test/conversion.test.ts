@@ -301,6 +301,9 @@ suite('conversion', () => {
     test('negative two words', () => {
       expect(duckdb.double_to_hugeint(-3.6893488147419103e+19)).toBe(-(2n ** 65n));
     });
+    test('negative two words, lower word zero', () => {
+      expect(duckdb.double_to_hugeint(-(2 ** 64))).toBe(-(2n ** 64n));
+    });
     test('near min', () => {
       expect(duckdb.double_to_hugeint(-1.7014118346046922e+38)).toBe(-(2n ** 127n - 2n ** 74n));
     });

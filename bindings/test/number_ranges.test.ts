@@ -293,7 +293,18 @@ suite('hugeint', () => {
   const min = -(2n ** 127n);
   const max = 2n ** 127n - 1n;
   // -(2^64) carries from the lower word into the upper one.
-  const inRange = [min, min + 1n, -(2n ** 64n), -1n, 0n, max - 1n, max];
+  const inRange = [
+    min,
+    min + 1n,
+    -(2n ** 64n) - 1n,
+    -(2n ** 64n),
+    -(2n ** 64n) + 1n,
+    -1n,
+    0n,
+    2n ** 64n,
+    max - 1n,
+    max,
+  ];
   const outOfRange = [
     { name: 'one above max', input: max + 1n },
     { name: 'one below min', input: min - 1n },
@@ -324,9 +335,10 @@ suite('hugeint', () => {
         );
       }
     });
-    test('min and max round-trip', () => {
-      expect(duckdb.get_hugeint(duckdb.create_hugeint(min))).toBe(min);
-      expect(duckdb.get_hugeint(duckdb.create_hugeint(max))).toBe(max);
+    test('get_hugeint round-trip', () => {
+      for (const input of inRange) {
+        expect(duckdb.get_hugeint(duckdb.create_hugeint(input))).toBe(input);
+      }
     });
     test.each(outOfRange)('$name', ({ input }) => {
       expectOutOfRange(() => duckdb.create_hugeint(input));
@@ -420,7 +432,7 @@ suite('hugeint', () => {
     // The ends of the DECIMAL(38, 0) range, which is inside the hugeint one.
     const decimalMax = 10n ** 38n - 1n;
     test('in range', async () => {
-      for (const input of [-decimalMax, 0n, decimalMax]) {
+      for (const input of [-decimalMax, -(2n ** 64n), 0n, decimalMax]) {
         expect(
           duckdb.get_decimal(duckdb.create_decimal(decimal(input)))
         ).toStrictEqual(decimal(input));
