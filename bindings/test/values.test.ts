@@ -566,4 +566,12 @@ suite('values', () => {
     );
     expect(duckdb.get_enum_value(enum_value)).toBe(1);
   });
+  test('type keeps its alias', () => {
+    const enum_type = duckdb.create_enum_type(['fly', 'swim', 'walk']);
+    duckdb.logical_type_set_alias(enum_type, 'movement');
+    const enum_value = duckdb.create_enum_value(enum_type, 1);
+    expect(
+      duckdb.logical_type_get_alias(duckdb.get_value_type(enum_value))
+    ).toBe('movement');
+  });
 });

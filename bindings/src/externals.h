@@ -37,13 +37,6 @@ Napi::External<T> CreateExternal(Napi::Env env, const napi_type_tag &type_tag, T
   return external;
 }
 
-template<typename T>
-Napi::External<T> CreateExternalWithoutFinalizer(Napi::Env env, const napi_type_tag &type_tag, T *data) {
-  auto external = Napi::External<T>::New(env, data);
-  external.TypeTag(&type_tag);
-  return external;
-}
-
 // Some holders are owned by their external and also by the holders of the
 // objects derived from them, so that a parent outlives its children even when
 // all of their externals are collected together, and in whatever order their
@@ -800,10 +793,6 @@ inline Napi::External<_duckdb_logical_type> CreateExternalForNonNullLogicalType(
     throw Napi::Error::New(env, failure_message);
   }
   return CreateExternalForLogicalType(env, logical_type);
-}
-
-inline Napi::External<_duckdb_logical_type> CreateExternalForLogicalTypeWithoutFinalizer(Napi::Env env, duckdb_logical_type logical_type) {
-  return CreateExternalWithoutFinalizer<_duckdb_logical_type>(env, LogicalTypeTypeTag, logical_type);
 }
 
 inline duckdb_logical_type GetLogicalTypeFromExternal(Napi::Env env, Napi::Value value) {
