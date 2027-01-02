@@ -42,6 +42,101 @@ function integerChunkVector() {
   return { chunk, vector: duckdb.data_chunk_get_vector(chunk, 0) };
 }
 
+// Vectors of each type name, from create_vector, from a chunk, and as a child.
+function vectorsOfTypes(typeNames) {
+  const integer = duckdb.create_logical_type(duckdb.Type.INTEGER);
+  const types = {
+    INTEGER: integer,
+    DECIMAL: duckdb.create_decimal_type(10, 2),
+    HUGEINT: duckdb.create_logical_type(duckdb.Type.HUGEINT),
+    VARCHAR: duckdb.create_logical_type(duckdb.Type.VARCHAR),
+    LIST: duckdb.create_list_type(integer),
+    MAP: duckdb.create_map_type(integer, integer),
+    ARRAY: duckdb.create_array_type(integer, 3),
+    'empty ARRAY': duckdb.create_array_type(integer, 0),
+    STRUCT: duckdb.create_struct_type([integer], ['a']),
+    UNION: duckdb.create_union_type([integer], ['a']),
+    VARIANT: duckdb.create_logical_type(duckdb.Type.VARIANT),
+  };
+  return typeNames.flatMap((name) => {
+    const chunk = duckdb.create_data_chunk([types[name]]);
+    const parent = duckdb.create_vector(duckdb.create_struct_type([types[name]], ['a']), 10);
+    return [
+      [`${name} vector`, duckdb.create_vector(types[name], 10)],
+      [`${name} chunk vector`, duckdb.data_chunk_get_vector(chunk, 0)],
+      [`${name} child vector`, duckdb.struct_vector_get_child(parent, 0)],
+    ];
+  });
+}
+
+function expectListFunctionThrows(fn) {
+  const typeNames = ['INTEGER', 'DECIMAL', 'HUGEINT', 'VARCHAR', 'ARRAY', 'empty ARRAY', 'STRUCT', 'UNION', 'VARIANT'];
+  for (const [label, vector] of vectorsOfTypes(typeNames)) {
+    expectThrows(label, () => fn(vector), 'Vector is not a LIST or MAP');
+  }
+}
+
+const sizeMessage = "Vector size overflows 64 bits: the type's ARRAY sizes are too large";
+
+async function expectRejects(label, promise, message) {
+  try {
+    await promise;
+  } catch (e) {
+    if (e.message.includes(message)) {
+      return;
+    }
+    throw new Error(`${label}: rejected with "${e.message}", expected "${message}"`);
+  }
+  throw new Error(`${label}: did not reject, expected "${message}"`);
+}
+
+async function withConnection(fn) {
+  const db = await duckdb.open(':memory:');
+  const connection = await duckdb.connect(db);
+  await fn(connection);
+  duckdb.disconnect_sync(connection);
+  duckdb.close_sync(db);
+}
+
+// Wraps the type (an id or a logical type) in an ARRAY of each size.
+function arrayType(type, sizes) {
+  let result = typeof type === 'number' ? duckdb.create_logical_type(type) : type;
+  for (const size of sizes) {
+    result = duckdb.create_array_type(result, size);
+  }
+  return result;
+}
+
+// Types whose vectors overflow even with one row.
+function overflowingTypes() {
+  const integer = duckdb.create_logical_type(duckdb.Type.INTEGER);
+  const bigints = arrayType(duckdb.Type.BIGINT, [65536, 65536, 65536, 8192]);
+  return [
+    ['ARRAY of BIGINT', bigints],
+    ['ARRAY of VARCHAR', arrayType(duckdb.Type.VARCHAR, [65536, 65536, 65536, 4096])],
+    ['ARRAY of VARIANT', arrayType(duckdb.Type.VARIANT, [65536, 65536, 65536, 4096])],
+    ['ARRAY of empty STRUCT', arrayType(duckdb.create_struct_type([], []), [65536, 65536, 65536, 65536])],
+    ['STRUCT', duckdb.create_struct_type([integer, bigints], ['a', 'b'])],
+    ['UNION', duckdb.create_union_type([integer, bigints], ['a', 'b'])],
+    ['LIST', duckdb.create_list_type(bigints)],
+    ['MAP', duckdb.create_map_type(integer, bigints)],
+  ];
+}
+
+// Overflows too, but its INTEGERs don't. Only for calls that check the type
+// before DuckDB allocates anything: in a chunk they'd take 4 TiB.
+function partlyOverflowingType() {
+  const integer = duckdb.create_logical_type(duckdb.Type.INTEGER);
+  const bigints = arrayType(duckdb.Type.BIGINT, [65536, 65536]);
+  return ['ARRAY of STRUCT of ARRAY', arrayType(
+    duckdb.create_struct_type([integer, bigints], ['a', 'b']),
+    [65536, 8192],
+  )];
+}
+
+// In a chunk, 2048 rows of this column take 2^64 bytes.
+const createOverflowingTable = 'create table t(a BIGINT[65536][65536][65536][4])';
+
 const scenarios = {
   async null_validity_write() {
     const { vector } = integerChunkVector();
@@ -187,6 +282,29 @@ const scenarios = {
     );
   },
 
+  async list_get_child_of_another_kind() {
+    expectListFunctionThrows((vector) => duckdb.list_vector_get_child(vector));
+  },
+
+  async list_get_size_of_another_kind() {
+    expectListFunctionThrows((vector) => duckdb.list_vector_get_size(vector));
+  },
+
+  async list_set_size_of_another_kind() {
+    expectListFunctionThrows((vector) => duckdb.list_vector_set_size(vector, 5000));
+  },
+
+  async list_reserve_of_another_kind() {
+    expectListFunctionThrows((vector) => duckdb.list_vector_reserve(vector, 5000));
+  },
+
+  async array_get_child_of_another_kind() {
+    const typeNames = ['INTEGER', 'DECIMAL', 'HUGEINT', 'VARCHAR', 'LIST', 'MAP', 'STRUCT', 'UNION', 'VARIANT'];
+    for (const [label, vector] of vectorsOfTypes(typeNames)) {
+      expectThrows(label, () => duckdb.array_vector_get_child(vector), 'Vector is not an ARRAY');
+    }
+  },
+
   // DuckDB flattens a constant ARRAY argument to hold only the input's rows.
   async flattened_constant_array() {
     const db = await duckdb.open();
@@ -223,6 +341,117 @@ const scenarios = {
     if (JSON.stringify(outcomes) !== expected) {
       throw new Error(`outcomes ${JSON.stringify(outcomes)}, expected ${expected}`);
     }
+  },
+
+  // The issue's first repro is arrayType(BIGINT, [65536, 65536, 65536, 8192]).
+  async create_vector_size_overflow() {
+    for (const [label, type] of [...overflowingTypes(), partlyOverflowingType()]) {
+      expectThrows(label, () => duckdb.create_vector(type, 1), sizeMessage);
+    }
+    // vector_reference_value would give this one a row.
+    expectThrows('no capacity', () => duckdb.create_vector(overflowingTypes()[0][1], 0), sizeMessage);
+    // 2^59 elements fit, but not twice.
+    const half = arrayType(duckdb.Type.BIGINT, [65536, 65536, 65536, 2048]);
+    expectThrows('two rows', () => duckdb.create_vector(half, 2), sizeMessage);
+  },
+
+  async create_data_chunk_size_overflow() {
+    const integer = duckdb.create_logical_type(duckdb.Type.INTEGER);
+    for (const [label, type] of [...overflowingTypes(), partlyOverflowingType()]) {
+      expectThrows(label, () => duckdb.create_data_chunk([type]), sizeMessage);
+      expectThrows(`${label}, second column`, () => duckdb.create_data_chunk([integer, type]), sizeMessage);
+    }
+    // 2048 rows make 2^61 elements, so only the byte count overflows.
+    const bytes = arrayType(duckdb.Type.BIGINT, [65536, 65536, 65536, 4]);
+    expectThrows('bytes', () => duckdb.create_data_chunk([bytes]), sizeMessage);
+  },
+
+  async table_function_output_size_overflow() {
+    await withConnection(async (connection) => {
+      for (const [i, [label, type]] of overflowingTypes().entries()) {
+        const table_function = duckdb.create_table_function();
+        duckdb.table_function_set_name(table_function, `f${i}`);
+        duckdb.table_function_set_bind(table_function, (info) => {
+          duckdb.bind_add_result_column(info, 'a', type);
+        });
+        duckdb.table_function_set_init(table_function, () => {});
+        duckdb.table_function_set_function(table_function, () => {
+          throw new Error('called');
+        });
+        duckdb.register_table_function(connection, table_function);
+        await expectRejects(label, duckdb.query(connection, `from f${i}()`), sizeMessage);
+      }
+    });
+  },
+
+  async scalar_function_output_size_overflow() {
+    await withConnection(async (connection) => {
+      for (const [i, [label, type]] of overflowingTypes().entries()) {
+        const scalar_function = duckdb.create_scalar_function();
+        duckdb.scalar_function_set_name(scalar_function, `f${i}`);
+        duckdb.scalar_function_add_parameter(scalar_function, duckdb.create_logical_type(duckdb.Type.BIGINT));
+        duckdb.scalar_function_set_return_type(scalar_function, type);
+        duckdb.scalar_function_set_function(scalar_function, () => {
+          throw new Error('called');
+        });
+        duckdb.register_scalar_function(connection, scalar_function);
+        await expectRejects(label, duckdb.query(connection, `select f${i}(i) from range(3) t(i)`), sizeMessage);
+      }
+    });
+  },
+
+  // DuckDB creates these chunks. The list is NULL, so DuckDB doesn't touch its
+  // child, whose memory has the wrapped size.
+  async result_chunk_size_overflow() {
+    await withConnection(async (connection) => {
+      await duckdb.query(connection, createOverflowingTable);
+      const result = await duckdb.query(connection, 'select 42, list(a) from t');
+      const chunk = await duckdb.fetch_chunk(result);
+      duckdb.data_chunk_get_vector(chunk, 0);
+      expectThrows('result', () => duckdb.data_chunk_get_vector(chunk, 1), sizeMessage);
+      expectThrows('reset', () => duckdb.data_chunk_reset(chunk), sizeMessage);
+    });
+  },
+
+  async scalar_function_input_size_overflow() {
+    await withConnection(async (connection) => {
+      await duckdb.query(connection, createOverflowingTable);
+      const scalar_function = duckdb.create_scalar_function();
+      duckdb.scalar_function_set_name(scalar_function, 'f');
+      duckdb.scalar_function_add_parameter(
+        scalar_function,
+        duckdb.create_list_type(arrayType(duckdb.Type.BIGINT, [65536, 65536, 65536, 4])),
+      );
+      duckdb.scalar_function_set_return_type(scalar_function, duckdb.create_logical_type(duckdb.Type.BIGINT));
+      // Passes NULLs to the function.
+      duckdb.scalar_function_set_special_handling(scalar_function);
+      duckdb.scalar_function_set_function(scalar_function, (_info, input) => {
+        duckdb.data_chunk_get_vector(input, 0);
+      });
+      duckdb.register_scalar_function(connection, scalar_function);
+      await expectRejects(
+        'input',
+        duckdb.query(connection, 'select f(l) from (select list(a) as l from t)'),
+        sizeMessage,
+      );
+    });
+  },
+
+  async copy_input_size_overflow() {
+    await withConnection(async (connection) => {
+      await duckdb.query(connection, createOverflowingTable);
+      const copy_function = duckdb.create_copy_function();
+      duckdb.copy_function_set_name(copy_function, 'f');
+      duckdb.copy_function_set_sink(copy_function, (_info, input) => {
+        duckdb.data_chunk_get_vector(input, 0);
+      });
+      duckdb.register_copy_function(connection, copy_function);
+      await expectRejects(
+        'input',
+        duckdb.query(connection, "copy (select list(a) from t) to 'unused' (format f)"),
+        sizeMessage,
+      );
+    });
   },
 };
 

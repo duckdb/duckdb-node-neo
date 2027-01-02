@@ -100,8 +100,78 @@ suite('vector bounds', { timeout: testTimeoutMs }, () => {
     test('assigning a string to a vector that does not hold strings', async () => {
       await expectSurvives('string_into_integer_vector');
     });
+    test.each([
+      ['list_vector_get_child', 'list_get_child_of_another_kind'],
+      ['list_vector_get_size', 'list_get_size_of_another_kind'],
+      ['list_vector_set_size', 'list_set_size_of_another_kind'],
+      ['list_vector_reserve', 'list_reserve_of_another_kind'],
+      ['array_vector_get_child', 'array_get_child_of_another_kind'],
+    ])('%s on a vector of another kind', async (_name, scenario) => {
+      await expectSurvives(scenario);
+    });
     test('reading and writing past a flattened constant array argument', async () => {
       await expectSurvives('flattened_constant_array');
+    });
+    test('create_vector with a size that overflows', async () => {
+      await expectSurvives('create_vector_size_overflow');
+    });
+    test('create_data_chunk with a size that overflows', async () => {
+      await expectSurvives('create_data_chunk_size_overflow');
+    });
+    test('a table function output chunk whose size overflows', async () => {
+      await expectSurvives('table_function_output_size_overflow');
+    });
+    test('a scalar function output vector whose size overflows', async () => {
+      await expectSurvives('scalar_function_output_size_overflow');
+    });
+    test('a result chunk vector whose size overflows', async () => {
+      await expectSurvives('result_chunk_size_overflow');
+    });
+    test('a scalar function input vector whose size overflows', async () => {
+      await expectSurvives('scalar_function_input_size_overflow');
+    });
+    test('a copy sink input vector whose size overflows', async () => {
+      await expectSurvives('copy_input_size_overflow');
+    });
+  });
+
+  suite('large vector sizes', () => {
+    const arrayType = (type: duckdb.LogicalType, sizes: number[]) =>
+      sizes.reduce((child, size) => duckdb.create_array_type(child, size), type);
+
+    // The check assumes 16 bytes an element, so 2^60 - 1 is the limit.
+    const largestSizes = [65536, 65536, 65536, 4095];
+    const sizeMessage = /^Vector size overflows 64 bits/;
+
+    test('the largest size that does not overflow reaches DuckDB', () => {
+      // Empty structs take no memory, so DuckDB can create this one.
+      const empty = duckdb.create_struct_type([], []);
+      const vector = duckdb.create_vector(arrayType(empty, largestSizes), 1);
+      expect(vector).toBeTruthy();
+      expect(() => duckdb.create_vector(arrayType(empty, [65536, 65536, 65536, 4096]), 1)).toThrowError(sizeMessage);
+      // DuckDB refuses to allocate this much, and reports it.
+      const varchar = duckdb.create_logical_type(duckdb.Type.VARCHAR);
+      expect(() => duckdb.create_vector(arrayType(varchar, largestSizes), 1)).toThrowError('Failed to create vector');
+      expect(() => duckdb.create_data_chunk([arrayType(varchar, [65536, 65536, 65536, 1])])).toThrowError(
+        'Failed to create data chunk',
+      );
+    });
+    test("a list's child has as many rows as the list only in a chunk", () => {
+      // Thirteen levels of ARRAY[16] of LIST: 2048 * 16^13 rows at the innermost
+      // level of a chunk, but 2048 * 16 at each level of a created vector.
+      let type = integerType();
+      for (let i = 0; i < 13; i++) {
+        type = duckdb.create_array_type(duckdb.create_list_type(type), 16);
+      }
+      expect(() => duckdb.create_data_chunk([type])).toThrowError(sizeMessage);
+      let vector = duckdb.create_vector(type, 1);
+      for (let i = 0; i < 13; i++) {
+        const list = duckdb.array_vector_get_child(vector);
+        duckdb.list_vector_set_size(list, 1);
+        vector = duckdb.list_vector_get_child(list);
+      }
+      duckdb.copy_data_to_vector(vector, 0, int32s([42]), 0, 4);
+      expect(readInt32s(vector, 1)).toEqual([42]);
     });
   });
 
@@ -317,6 +387,27 @@ suite('vector bounds', { timeout: testTimeoutMs }, () => {
       const chunk = duckdb.create_data_chunk([duckdb.create_array_type(integerType(), 3)]);
       const child = duckdb.array_vector_get_child(duckdb.data_chunk_get_vector(chunk, 0));
       expectDataBound(child, vectorSize * 3 * 4);
+    });
+    test('an array of size zero has a child with no rows', () => {
+      const vector = duckdb.create_vector(duckdb.create_array_type(integerType(), 0), 10);
+      expectDataBound(duckdb.array_vector_get_child(vector), 0);
+    });
+    test('the list functions accept a MAP, whose child holds its entries', () => {
+      const map = duckdb.create_vector(duckdb.create_map_type(integerType(), integerType()), 10);
+      expect(duckdb.list_vector_get_size(map)).toBe(0);
+      duckdb.list_vector_reserve(map, 5);
+      duckdb.list_vector_set_size(map, 5);
+      expect(duckdb.list_vector_get_size(map)).toBe(5);
+      const entries = duckdb.list_vector_get_child(map);
+      expectDataBound(duckdb.struct_vector_get_child(entries, 0), 20);
+      expectDataBound(duckdb.struct_vector_get_child(entries, 1), 20);
+    });
+    test('the list functions accept the lists inside a VARIANT', () => {
+      const variant = duckdb.create_vector(duckdb.create_logical_type(duckdb.Type.VARIANT), 10);
+      const keys = duckdb.struct_vector_get_child(variant, 0);
+      duckdb.list_vector_set_size(keys, 5);
+      expect(duckdb.list_vector_get_size(keys)).toBe(5);
+      expectDataBound(duckdb.list_vector_get_child(keys), 80);
     });
     test('a list child holds the list\'s size, across reserve and set_size', () => {
       const list = duckdb.create_vector(duckdb.create_list_type(integerType()), 10);

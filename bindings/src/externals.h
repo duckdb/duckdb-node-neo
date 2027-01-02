@@ -789,6 +789,19 @@ inline Napi::External<_duckdb_logical_type> CreateExternalForLogicalType(Napi::E
   return CreateExternal<_duckdb_logical_type>(env, LogicalTypeTypeTag, logical_type, FinalizeLogicalType);
 }
 
+// Throws if the type is null, which is how DuckDB reports that it refused to
+// create a type, or that an accessor was given the wrong kind of type.
+inline Napi::External<_duckdb_logical_type> CreateExternalForNonNullLogicalType(
+  Napi::Env env,
+  duckdb_logical_type logical_type,
+  const std::string &failure_message
+) {
+  if (!logical_type) {
+    throw Napi::Error::New(env, failure_message);
+  }
+  return CreateExternalForLogicalType(env, logical_type);
+}
+
 inline Napi::External<_duckdb_logical_type> CreateExternalForLogicalTypeWithoutFinalizer(Napi::Env env, duckdb_logical_type logical_type) {
   return CreateExternalWithoutFinalizer<_duckdb_logical_type>(env, LogicalTypeTypeTag, logical_type);
 }
@@ -1037,6 +1050,17 @@ inline duckdb_value GetValueFromExternal(Napi::Env env, Napi::Value value) {
 // - [silent, C API] GetElementWidth, the validity layout (a bit per row, in
 //   64-bit words) and duckdb_string_t match duckdb.h.
 //
+// Sizes, in CheckVectorSize:
+// - [silent, internal] DuckDB doesn't check a new vector's rows times array
+//   sizes times row width for overflow. A row's data takes at most
+//   MaxElementWidth bytes (GetTypeIdSize).
+// - [silent, internal] A new LIST's child holds duckdb_vector_size() rows
+//   (VectorListBuffer), or in a chunk as many as the LIST (VectorCacheEntry).
+// - [silent, internal] The chunks DuckDB creates have room for at most
+//   duckdb_vector_size() rows.
+// - [silent, internal] Growing a LIST can't overflow: each level refuses more
+//   than 2^37 rows or bytes (MAX_VECTOR_SIZE).
+//
 // Children, in CreateExternalForChildVector and GetVectorRowCapacity:
 // - [silent, internal] A struct child holds its parent's rows; an array child
 //   holds its parent's rows times the array size.
@@ -1101,7 +1125,10 @@ struct duckdb_vector_holder {
   // Bytes per row of the vector's own data; zero for types without any.
   idx_t element_width;
   bool is_string;
-  // Zero unless the vector is an ARRAY.
+  // LIST or MAP, which is stored as a list.
+  bool is_list;
+  bool is_array;
+  // Zero unless the vector is an ARRAY. An ARRAY's size can be zero too.
   idx_t array_size;
   // Zero unless the vector is stored as a struct (STRUCT, UNION, VARIANT).
   idx_t struct_child_count;
@@ -1259,6 +1286,67 @@ inline bool LayoutsMatch(duckdb_logical_type a, duckdb_logical_type b) {
   }
 }
 
+// Who allocated a vector, which decides how many rows a LIST's child gets.
+enum class VectorAllocation { CreateVector, DataChunk };
+
+// Whether DuckDB's size for some part of a vector of this type could overflow.
+inline bool VectorSizeOverflows(duckdb_logical_type logical_type, idx_t row_count, VectorAllocation allocation) {
+  // string_t, list_entry_t, INTERVAL and the 128-bit integers.
+  constexpr idx_t MaxElementWidth = 16;
+  if (row_count > UINT64_MAX / MaxElementWidth) {
+    return true;
+  }
+  switch (duckdb_get_type_id(logical_type)) {
+    case DUCKDB_TYPE_ARRAY: {
+      OwnedLogicalType child_type(duckdb_array_type_child_type(logical_type));
+      return VectorSizeOverflows(child_type.type,
+        SaturatingMultiply(row_count, duckdb_array_type_array_size(logical_type)), allocation);
+    }
+    case DUCKDB_TYPE_LIST:
+    case DUCKDB_TYPE_MAP: {
+      OwnedLogicalType child_type(duckdb_list_type_child_type(logical_type));
+      return VectorSizeOverflows(child_type.type,
+        allocation == VectorAllocation::DataChunk ? row_count : duckdb_vector_size(), allocation);
+    }
+    case DUCKDB_TYPE_STRUCT:
+    case DUCKDB_TYPE_UNION:
+    case DUCKDB_TYPE_VARIANT: {
+      auto child_count = duckdb_struct_type_child_count(logical_type);
+      for (idx_t i = 0; i < child_count; i++) {
+        OwnedLogicalType child_type(duckdb_struct_type_child_type(logical_type, i));
+        if (VectorSizeOverflows(child_type.type, row_count, allocation)) {
+          return true;
+        }
+      }
+      return false;
+    }
+    default:
+      return false;
+  }
+}
+
+// Throws if the size of a vector of this type overflows 64 bits. DuckDB then
+// allocates the wrapped size, so the vector's memory can't be used.
+inline void CheckVectorSize(Napi::Env env, duckdb_logical_type logical_type, idx_t row_count, VectorAllocation allocation) {
+  if (VectorSizeOverflows(logical_type, row_count, allocation)) {
+    throw Napi::RangeError::New(env, "Vector size overflows 64 bits: the type's ARRAY sizes are too large");
+  }
+}
+
+// As above, for a vector of a chunk's column type.
+inline void CheckChunkVectorSize(Napi::Env env, duckdb_logical_type logical_type) {
+  CheckVectorSize(env, logical_type, duckdb_vector_size(), VectorAllocation::DataChunk);
+}
+
+// As above, for every column of a chunk.
+inline void CheckDataChunkVectorSizes(Napi::Env env, duckdb_data_chunk chunk) {
+  auto column_count = duckdb_data_chunk_get_column_count(chunk);
+  for (idx_t i = 0; i < column_count; i++) {
+    OwnedLogicalType logical_type(duckdb_vector_get_column_type(duckdb_data_chunk_get_vector(chunk, i)));
+    CheckChunkVectorSize(env, logical_type.type);
+  }
+}
+
 // Zeroes the string_t entries of rows [begin, end) of a vector of the given
 // type, and of the struct and array children under those rows, so that they
 // read as empty strings instead of pointing at uninitialized or freed memory.
@@ -1312,17 +1400,27 @@ inline void FinalizeVectorHolder(Napi::BasicEnv, duckdb_vector_holder *vector_ho
   delete vector_holder_ptr;
 }
 
-// Fills in the fields that come from the vector's type.
-inline Napi::External<duckdb_vector_holder> CreateExternalForVectorHolder(Napi::Env env, duckdb_vector_holder holder) {
-  OwnedLogicalType logical_type(duckdb_vector_get_column_type(holder.vector));
+// Fills in the fields that come from the vector's type, logical_type.
+inline Napi::External<duckdb_vector_holder> CreateExternalForVectorHolder(
+  Napi::Env env,
+  duckdb_vector_holder holder,
+  const OwnedLogicalType &logical_type
+) {
   auto type_id = duckdb_get_type_id(logical_type.type);
   holder.element_width = GetElementWidth(type_id, logical_type.type);
   holder.is_string = IsStringType(type_id);
-  holder.array_size = type_id == DUCKDB_TYPE_ARRAY ? duckdb_array_type_array_size(logical_type.type) : 0;
+  holder.is_list = type_id == DUCKDB_TYPE_LIST || type_id == DUCKDB_TYPE_MAP;
+  holder.is_array = type_id == DUCKDB_TYPE_ARRAY;
+  holder.array_size = holder.is_array ? duckdb_array_type_array_size(logical_type.type) : 0;
   holder.struct_child_count = duckdb_struct_type_child_count(logical_type.type);
   auto &type_tag = holder.scope ? CallbackVectorTypeTag : VectorTypeTag;
   return CreateExternal<duckdb_vector_holder>(env, type_tag, new duckdb_vector_holder(std::move(holder)),
     FinalizeVectorHolder);
+}
+
+inline Napi::External<duckdb_vector_holder> CreateExternalForVectorHolder(Napi::Env env, duckdb_vector_holder holder) {
+  OwnedLogicalType logical_type(duckdb_vector_get_column_type(holder.vector));
+  return CreateExternalForVectorHolder(env, std::move(holder), logical_type);
 }
 
 // A vector from create_vector.
@@ -1336,11 +1434,14 @@ inline Napi::External<duckdb_vector_holder> CreateExternalForOwnedVector(Napi::E
   return CreateExternalForVectorHolder(env, std::move(holder));
 }
 
+// Throws if the vector's size overflows, as it can in a chunk DuckDB created.
 inline Napi::External<duckdb_vector_holder> CreateExternalForDataChunkVector(
   Napi::Env env,
   duckdb_vector vector,
   const std::shared_ptr<duckdb_data_chunk_holder> &data_chunk_holder
 ) {
+  OwnedLogicalType logical_type(duckdb_vector_get_column_type(vector));
+  CheckChunkVectorSize(env, logical_type.type);
   duckdb_vector_holder holder {};
   holder.vector = vector;
   holder.row_capacity = data_chunk_holder->row_capacity;
@@ -1348,7 +1449,7 @@ inline Napi::External<duckdb_vector_holder> CreateExternalForDataChunkVector(
     holder.chunk = data_chunk_holder;
   }
   holder.scope = data_chunk_holder->scope;
-  return CreateExternalForVectorHolder(env, std::move(holder));
+  return CreateExternalForVectorHolder(env, std::move(holder), logical_type);
 }
 
 // A vector passed to a callback on its own, such as a scalar function's output.
@@ -1417,6 +1518,29 @@ inline duckdb_vector_holder *GetVectorHolderFromExternal(Napi::Env env, Napi::Va
 
 inline duckdb_vector GetVectorFromExternal(Napi::Env env, Napi::Value value) {
   return GetVectorHolderFromExternal(env, value)->vector;
+}
+
+// Also throws unless the vector is a LIST or MAP. DuckDB doesn't check, and
+// treats another vector's memory as a list's.
+inline duckdb_vector_holder *GetListVectorHolderFromExternal(Napi::Env env, Napi::Value value) {
+  auto vector_holder_ptr = GetVectorHolderFromExternal(env, value);
+  if (!vector_holder_ptr->is_list) {
+    throw Napi::Error::New(env, "Vector is not a LIST or MAP");
+  }
+  return vector_holder_ptr;
+}
+
+inline duckdb_vector GetListVectorFromExternal(Napi::Env env, Napi::Value value) {
+  return GetListVectorHolderFromExternal(env, value)->vector;
+}
+
+// Also throws unless the vector is an ARRAY, which DuckDB doesn't check either.
+inline duckdb_vector_holder *GetArrayVectorHolderFromExternal(Napi::Env env, Napi::Value value) {
+  auto vector_holder_ptr = GetVectorHolderFromExternal(env, value);
+  if (!vector_holder_ptr->is_array) {
+    throw Napi::Error::New(env, "Vector is not an ARRAY");
+  }
+  return vector_holder_ptr;
 }
 
 inline uint64_t GetVectorRowCapacity(const duckdb_vector_holder &vector_holder) {

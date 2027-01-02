@@ -157,7 +157,9 @@ struct ScalarFunctionMainCallbackTraits {
   static void Call(Napi::Env env, Napi::Function callback, const Payload &payload, const DuckDBCallbackScope &callback_scope) {
     // DuckDB's flattened input may hold only its rows; the output holds as many.
     auto input_size = duckdb_data_chunk_get_size(payload.input);
-    ZeroStringData(payload.output, 0, input_size);
+    OwnedLogicalType output_type(duckdb_vector_get_column_type(payload.output));
+    CheckChunkVectorSize(env, output_type.type);
+    ZeroStringData(payload.output, output_type.type, 0, input_size);
     callback.Call(
       env.Undefined(),
       {

@@ -2,8 +2,12 @@ import duckdb from '@duckdb/node-bindings';
 import { expect, test } from 'vitest';
 import {
   ANY,
+  ARRAY,
+  BIGINT,
+  DECIMAL,
   DuckDBConnection,
   DuckDBDataChunk,
+  ENUM,
   INTEGER,
   LIST,
   STRUCT,
@@ -40,6 +44,26 @@ test('the refusal from the binding is preserved as the cause', () => {
       'One or more column types are not supported'
     );
   }
+});
+
+// DuckDB returns null for these types too. Using that null crashed the process.
+test('a data chunk cannot be created with a type DuckDB refuses to create', () => {
+  for (const [type, cause] of [
+    [ARRAY(BIGINT, 100000), 'Failed to create ARRAY type of size 100000'],
+    [DECIMAL(39, 0), 'Failed to create DECIMAL(39,0) type'],
+    [
+      ENUM(['a', 'a']),
+      'Failed to create ENUM type. Its values may not be unique.',
+    ],
+  ] as const) {
+    expect(() => DuckDBDataChunk.create([type], 1)).toThrowError(
+      expect.objectContaining({
+        message: `Cannot create a data chunk with these column types: ${type}`,
+        cause: expect.objectContaining({ message: cause }),
+      })
+    );
+  }
+  expect(DuckDBDataChunk.create([ARRAY(BIGINT, 99999)], 1).columnCount).toBe(1);
 });
 
 test('accepted types, including none, still create a chunk', () => {

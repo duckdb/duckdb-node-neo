@@ -127,6 +127,7 @@ struct TableFunctionMainCallbackTraits {
   }
 
   static void Call(Napi::Env env, Napi::Function callback, const Payload &payload, const DuckDBCallbackScope &callback_scope) {
+    CheckDataChunkVectorSizes(env, payload.output);
     ZeroDataChunkStringData(payload.output, duckdb_vector_size());
     callback.Call(
       env.Undefined(),
