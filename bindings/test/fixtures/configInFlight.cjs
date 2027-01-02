@@ -1,5 +1,6 @@
-// Uses a config while opens with it are in flight. If an open uses the config's
-// native config, these crash the process or fail the open.
+// Uses a config while opens with it are in flight. If an open reads anything that
+// belongs to the config on its worker thread, these can crash the process, or fail
+// the open.
 //
 // Run as: node --expose-gc configInFlight.cjs <scenario>, with the bindings
 // package resolvable from the working directory. The scenarios are, each for
@@ -16,6 +17,9 @@ const duckdb = require('@duckdb/node-bindings');
 const [, , scenario, functionName] = process.argv;
 
 const rounds = 50;
+
+// Node's default, unless UV_THREADPOOL_SIZE is set.
+const threadPoolSize = Number(process.env.UV_THREADPOOL_SIZE) || 4;
 
 // Named in-memory databases, so that opens don't wait for files. Unnamed ones
 // aren't cached.
@@ -64,10 +68,13 @@ const scenarios = {
     return [await opening];
   },
   async collect(open) {
+    // Fill the thread pool, so that the open starts after its config is collected.
+    const blockers = Array.from({ length: threadPoolSize }, () => duckdb.open(':memory:'));
     const opening = open(createConfig());
     gc();
     await tick();
     gc();
+    (await Promise.all(blockers)).forEach((db) => duckdb.close_sync(db));
     return [await opening];
   },
 };

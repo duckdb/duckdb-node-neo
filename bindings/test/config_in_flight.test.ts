@@ -2,8 +2,8 @@ import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { expect, suite, test } from 'vitest';
 
-// If an open shares its config with other uses of it, these scenarios crash the
-// process, so they run in a child process, which checks each database itself.
+// If an open shares its config with other uses of it, these scenarios can crash
+// the process, so they run in a child process, which checks each database itself.
 
 const fixturePath = fileURLToPath(
   new URL('./fixtures/configInFlight.cjs', import.meta.url),
