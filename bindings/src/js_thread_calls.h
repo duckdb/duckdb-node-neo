@@ -36,7 +36,8 @@ private:
 // When process.exit() or an uncaught exception ends the process, Node joins its
 // thread pool on the JS thread. A pool thread that waits for the JS thread would
 // then wait forever. Node emits 'exit' first, and the listener below stops all
-// calls then, so that no thread waits for the JS thread anymore.
+// calls then, so that no thread waits for the JS thread anymore. Node doesn't emit
+// it if an 'uncaughtException' handler throws, or for process.reallyExit().
 //
 // A call can be stopped while the JS thread runs it, for example if it is what
 // called process.exit().
@@ -124,34 +125,45 @@ class JSThreadCallsExitListener {
 
 public:
 
+  // Keeps the current process object, in case the global is replaced later.
   JSThreadCallsExitListener(Napi::Env env, std::shared_ptr<JSThreadCalls> calls)
-    : listener(Napi::Persistent(Napi::Function::New(env, [calls](const Napi::CallbackInfo &) { calls->StopAll(); }))) {}
+    : listener(Napi::Persistent(Napi::Function::New(env, [calls](const Napi::CallbackInfo &) { calls->StopAll(); }))) {
+    auto global_process = env.Global().Get("process");
+    if (global_process.IsObject()) {
+      process = Napi::Persistent(global_process.As<Napi::Object>());
+    }
+  }
 
   // Adds the listener, before any others. If it was added before, moves it there,
-  // or adds it again if process.removeAllListeners removed it.
+  // or adds it again if process.removeAllListeners removed it. Does nothing if that
+  // fails, for example because the process object is a stub without these methods.
+  //
+  // Can run JS, such as a 'newListener' listener.
   void Add() {
-    auto env = listener.Env();
-    auto global_process = env.Global().Get("process");
-    if (!global_process.IsObject()) {
+    if (process.IsEmpty()) {
       return;
     }
-    auto process = global_process.As<Napi::Object>();
-    auto call = [&process](const char *method, const std::initializer_list<napi_value> &args) {
-      return process.Get(method).As<Napi::Function>().Call(process, args);
-    };
-    auto event = Napi::String::New(env, "exit");
-    call("removeListener", { event, listener.Value() });
-    // Make room for this listener if it would be the one to exceed the limit, above
-    // which Node warns about a leak. No limit is 0.
-    auto max_listeners = call("getMaxListeners", {}).ToNumber().DoubleValue();
-    if (max_listeners > 0 && call("listenerCount", { event }).ToNumber().DoubleValue() == max_listeners) {
-      call("setMaxListeners", { Napi::Number::New(env, max_listeners + 1) });
+    try {
+      auto event = Napi::String::New(process.Env(), "exit");
+      CallProcess("removeListener", { event, listener.Value() });
+      // Make room for this listener if it would be the one to exceed the limit,
+      // above which Node warns about a leak. No limit is 0.
+      auto max_listeners = CallProcess("getMaxListeners", {}).ToNumber().DoubleValue();
+      if (max_listeners > 0 && CallProcess("listenerCount", { event }).ToNumber().DoubleValue() == max_listeners) {
+        CallProcess("setMaxListeners", { Napi::Number::New(process.Env(), max_listeners + 1) });
+      }
+      CallProcess("prependListener", { event, listener.Value() });
+    } catch (const Napi::Error &) {
     }
-    call("prependListener", { event, listener.Value() });
   }
 
 private:
 
+  Napi::Value CallProcess(const char *method, const std::initializer_list<napi_value> &args) {
+    return process.Get(method).As<Napi::Function>().Call(process.Value(), args);
+  }
+
   Napi::FunctionReference listener;
+  Napi::ObjectReference process;
 
 };

@@ -159,7 +159,6 @@ public:
 
   // Called on the JS thread.
   void Set(Napi::Env env, Napi::Function func) {
-    env_state->ListenForExit(env);
     Release();
     auto function_ref = std::make_unique<Napi::FunctionReference>(Napi::Persistent(func));
     tsfn = std::make_unique<TSFN>(TSFN::New(

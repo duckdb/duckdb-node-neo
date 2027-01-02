@@ -29,7 +29,12 @@ function runFixture(...args: (string | number)[]): Promise<FixtureResult> {
     const child = execFile(
       process.execPath,
       [fixturePath, ...args.map(String)],
-      { cwd: bindingsRoot, timeout: exitTimeoutMs },
+      {
+        cwd: bindingsRoot,
+        timeout: exitTimeoutMs,
+        // Node's default, which several_queries relies on.
+        env: { ...process.env, UV_THREADPOOL_SIZE: '4' },
+      },
       (_error, stdout, stderr) => {
         resolve({
           stdout: stdout.trim(),
@@ -118,6 +123,8 @@ suite('process exit', () => {
     ['listener_throws', 'failed', 'fails the query even if a listener stops the exit'],
     ['listener_count', '', 'adds one listener and prints no warning'],
     ['listener_removed', '', 'adds the listener again if it was removed'],
+    ['listener_process_replaced', '', 'works if the global process is replaced'],
+    ['listener_destroys_function', '', 'adds the listener before it uses the function'],
   ] as const)('$2', { timeout: testTimeoutMs }, async ([scenario, stdout]) => {
     expect(await runFixture(scenario)).toEqual(expectedResult('call', stdout));
   });

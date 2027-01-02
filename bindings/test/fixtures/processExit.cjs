@@ -303,7 +303,7 @@ const scenarios = {
     process.exit(exitCode);
   },
 
-  // Setting many functions adds one listener and prints no warning, even if there
+  // Registering many functions adds one listener and prints no warning, even if there
   // are as many as Node allows without one.
   async listener_count() {
     for (let i = 0; i < process.getMaxListeners(); i++) {
@@ -320,13 +320,33 @@ const scenarios = {
     process.exitCode = exitCode;
   },
 
-  // Setting a function adds the listener again.
+  // Registering a function adds the listener again.
   async listener_removed() {
     const connection = await connect(4);
     families.table.register(connection, {});
     process.removeAllListeners('exit');
     families.scalar.register(connection, { main: onCall(20, exits.timer) });
     await duckdb.query(connection, families.scalar.query);
+  },
+
+  // The global process is replaced by an object without an EventEmitter's methods.
+  async listener_process_replaced() {
+    globalThis.process = { ...process };
+    const connection = await connect(4);
+    families.scalar.register(connection, { main: onCall(20, exits.timer) });
+    await duckdb.query(connection, families.scalar.query);
+  },
+
+  // A listener for 'newListener' destroys the function that is being registered.
+  async listener_destroys_function() {
+    const connection = await connect(1);
+    const scalar_function = duckdb.create_scalar_function();
+    duckdb.scalar_function_set_function(scalar_function, noop);
+    process.on('newListener', () => duckdb.destroy_scalar_function_sync(scalar_function));
+    assert.throws(() => duckdb.register_scalar_function(connection, scalar_function), {
+      message: 'Scalar function has been destroyed',
+    });
+    process.exitCode = exitCode;
   },
 
   // A Worker exits in one of the ways above. This process then runs a query that

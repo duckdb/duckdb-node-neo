@@ -105,12 +105,12 @@ public:
   }
 
   // Makes sure that the calls above stop when the process or Worker exits. Called
-  // on the JS thread whenever a JS function is set that other threads can call.
-  void ListenForExit(Napi::Env env) {
-    if (!exit_listener) {
-      exit_listener = std::make_unique<JSThreadCallsExitListener>(env, calls);
+  // on the JS thread whenever a function is registered that can make such calls.
+  // Can run JS, so call this before getting anything that JS could destroy.
+  void ListenForExit() {
+    if (exit_listener) {
+      exit_listener->Add();
     }
-    exit_listener->Add();
   }
 
   // Called on the JS thread when the addon is torn down.
@@ -163,7 +163,10 @@ public:
 
 private:
 
-  explicit NapiRefReaper(Napi::Env env) : js_thread_id(std::this_thread::get_id()), alive(true) {
+  explicit NapiRefReaper(Napi::Env env)
+    : js_thread_id(std::this_thread::get_id()),
+      exit_listener(std::make_unique<JSThreadCallsExitListener>(env, calls)),
+      alive(true) {
     tsfn = Napi::ThreadSafeFunction::New(
       env,
       Napi::Function::New(env, [](const Napi::CallbackInfo&) {}), // never called; the work is in the call's own callback

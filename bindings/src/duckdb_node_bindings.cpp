@@ -1575,6 +1575,7 @@ private:
   // function register_copy_function(connection: Connection, copy_function: CopyFunction): void
   Napi::Value register_copy_function(const Napi::CallbackInfo& info) {
     auto env = info.Env();
+    ref_reaper->ListenForExit();
     auto &connection_holder = GetConnectionHolderFromExternal(env, info[0]);
     auto holder = GetLiveCopyFunctionHolderFromExternal(env, info[1]);
     if (duckdb_register_copy_function(GetConnectionOfHolder(*connection_holder), holder->copy_function)) {
@@ -3745,6 +3746,7 @@ private:
   // function register_scalar_function(connection: Connection, scalar_function: ScalarFunction): void
   Napi::Value register_scalar_function(const Napi::CallbackInfo& info) {
     auto env = info.Env();
+    ref_reaper->ListenForExit();
     auto &connection_holder = GetConnectionHolderFromExternal(env, info[0]);
     auto holder = GetLiveScalarFunctionHolderFromExternal(env, info[1]);
     if (duckdb_register_scalar_function(GetConnectionOfHolder(*connection_holder), holder->scalar_function)) {
@@ -4064,6 +4066,7 @@ private:
   // function register_table_function(connection: Connection, table_function: TableFunction): void
   Napi::Value register_table_function(const Napi::CallbackInfo& info) {
     auto env = info.Env();
+    ref_reaper->ListenForExit();
     auto &connection_holder = GetConnectionHolderFromExternal(env, info[0]);
     auto holder = GetLiveTableFunctionHolderFromExternal(env, info[1]);
     if (duckdb_register_table_function(GetConnectionOfHolder(*connection_holder), holder->table_function)) {
