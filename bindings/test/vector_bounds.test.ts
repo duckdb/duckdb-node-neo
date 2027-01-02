@@ -103,6 +103,67 @@ suite('vector bounds', { timeout: testTimeoutMs }, () => {
     test('reading and writing past a flattened constant array argument', async () => {
       await expectSurvives('flattened_constant_array');
     });
+    test('create_vector with a size that overflows', async () => {
+      await expectSurvives('create_vector_size_overflow');
+    });
+    test('create_data_chunk with a size that overflows', async () => {
+      await expectSurvives('create_data_chunk_size_overflow');
+    });
+    test('a table function output chunk whose size overflows', async () => {
+      await expectSurvives('table_function_output_size_overflow');
+    });
+    test('a scalar function output vector whose size overflows', async () => {
+      await expectSurvives('scalar_function_output_size_overflow');
+    });
+    test('a result chunk vector whose size overflows', async () => {
+      await expectSurvives('result_chunk_size_overflow');
+    });
+    test('a scalar function input vector whose size overflows', async () => {
+      await expectSurvives('scalar_function_input_size_overflow');
+    });
+    test('a copy sink input vector whose size overflows', async () => {
+      await expectSurvives('copy_input_size_overflow');
+    });
+  });
+
+  suite('large vector sizes', () => {
+    const arrayType = (type: duckdb.LogicalType, sizes: number[]) =>
+      sizes.reduce((child, size) => duckdb.create_array_type(child, size), type);
+
+    // The check assumes 16 bytes an element, so 2^60 - 1 is the limit.
+    const largestSizes = [65536, 65536, 65536, 4095];
+    const sizeMessage = /^Vector size overflows 64 bits/;
+
+    test('the largest size that does not overflow reaches DuckDB', () => {
+      // Empty structs take no memory, so DuckDB can create this one.
+      const empty = duckdb.create_struct_type([], []);
+      const vector = duckdb.create_vector(arrayType(empty, largestSizes), 1);
+      expect(vector).toBeTruthy();
+      expect(() => duckdb.create_vector(arrayType(empty, [65536, 65536, 65536, 4096]), 1)).toThrowError(sizeMessage);
+      // DuckDB refuses to allocate this much, and reports it.
+      const varchar = duckdb.create_logical_type(duckdb.Type.VARCHAR);
+      expect(() => duckdb.create_vector(arrayType(varchar, largestSizes), 1)).toThrowError('Failed to create vector');
+      expect(() => duckdb.create_data_chunk([arrayType(varchar, [65536, 65536, 65536, 1])])).toThrowError(
+        'Failed to create data chunk',
+      );
+    });
+    test("a list's child has as many rows as the list only in a chunk", () => {
+      // Thirteen levels of ARRAY[16] of LIST: 2048 * 16^13 rows at the innermost
+      // level of a chunk, but 2048 * 16 at each level of a created vector.
+      let type = integerType();
+      for (let i = 0; i < 13; i++) {
+        type = duckdb.create_array_type(duckdb.create_list_type(type), 16);
+      }
+      expect(() => duckdb.create_data_chunk([type])).toThrowError(sizeMessage);
+      let vector = duckdb.create_vector(type, 1);
+      for (let i = 0; i < 13; i++) {
+        const list = duckdb.array_vector_get_child(vector);
+        duckdb.list_vector_set_size(list, 1);
+        vector = duckdb.list_vector_get_child(list);
+      }
+      duckdb.copy_data_to_vector(vector, 0, int32s([42]), 0, 4);
+      expect(readInt32s(vector, 1)).toEqual([42]);
+    });
   });
 
   suite('source ranges', () => {

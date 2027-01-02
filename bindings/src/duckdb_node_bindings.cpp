@@ -1,5 +1,6 @@
 #include "napi_setup.h"
 
+#include <algorithm>
 #include <condition_variable>
 #include <cstddef>
 #include <memory>
@@ -1940,6 +1941,7 @@ private:
     types[0] = nullptr;
     for (uint32_t i = 0; i < types_count; i++) {
       types[i] = GetLogicalTypeFromExternal(env, types_array.Get(i));
+      CheckChunkVectorSize(env, types[i]);
     }
     auto data_chunk = duckdb_create_data_chunk(types.data(), types_count);
     // Returns null for a column type it will not accept (ANY, for one),
@@ -1964,6 +1966,7 @@ private:
     if (data_chunk_holder->input) {
       throw Napi::Error::New(env, "Cannot reset a callback's input data chunk");
     }
+    CheckDataChunkVectorSizes(env, data_chunk_holder->chunk);
     duckdb_data_chunk_reset(data_chunk_holder->chunk);
     // Vectors taken from now on get the restored capacity; ones taken before
     // keep the bound they were given.
@@ -5259,6 +5262,8 @@ private:
     auto env = info.Env();
     auto logical_type = GetLogicalTypeFromExternal(env, info[0]);
     auto capacity = GetUInt32FromNumber(env, info[1].As<Napi::Number>(), "capacity");
+    // vector_reference_value gives even an empty vector one row.
+    CheckVectorSize(env, logical_type, std::max<idx_t>(capacity, 1), VectorAllocation::CreateVector);
     auto vector = duckdb_create_vector(logical_type, capacity);
     if (!vector) {
       throw Napi::Error::New(env, "Failed to create vector");
