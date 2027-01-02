@@ -965,12 +965,17 @@ export function data_chunk_set_size(chunk: DataChunk, size: number): void;
 export function create_instance_cache(): InstanceCache;
 
 // DUCKDB_C_API duckdb_state duckdb_get_or_create_from_cache(duckdb_instance_cache instance_cache, const char *path, duckdb_database *out_database, duckdb_config config, char **out_error);
+/** Uses the config as it is when this is called, as for `open`. */
 export function get_or_create_from_cache(cache: InstanceCache, path?: string, config?: Config): Promise<Database>;
 
 // DUCKDB_C_API void duckdb_destroy_instance_cache(duckdb_instance_cache *instance_cache);
 // not exposed: destroyed in finalizer
 
 // DUCKDB_C_API duckdb_state duckdb_open(const char *path, duckdb_database *out_database);
+/**
+ * Uses the config as it is when this is called. The config can be changed, or
+ * used for other databases, without waiting for the open to finish.
+ */
 export function open(path?: string, config?: Config): Promise<Database>;
 
 // DUCKDB_C_API duckdb_state duckdb_open_ext(const char *path, duckdb_database *out_database, duckdb_config config, char **out_error);

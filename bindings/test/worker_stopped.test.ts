@@ -44,7 +44,9 @@ function runFixture(scenario: string): Promise<FixtureResult> {
 suite('worker stopped', () => {
   test.for([
     'open',
+    'open_with_config',
     'get_or_create_from_cache',
+    'get_or_create_from_cache_with_config',
     'connect',
     'query',
     'failing_query',

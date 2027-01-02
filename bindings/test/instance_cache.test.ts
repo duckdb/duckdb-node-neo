@@ -78,4 +78,44 @@ suite('instance_cache', () => {
       }
     }
   });
+  test('sharing an instance with configs', async () => {
+    const cache = duckdb.create_instance_cache();
+    const createConfig = (...options: [string, string][]) => {
+      const config = duckdb.create_config();
+      for (const [name, option] of options) {
+        duckdb.set_config(config, name, option);
+      }
+      return config;
+    };
+    const config = createConfig(['threads', '2'], ['memory_limit', '1GB']);
+    const db = await duckdb.get_or_create_from_cache(cache, ':memory:shared', config);
+    try {
+      // The same config, or another with the same options.
+      for (const sameConfig of [
+        config,
+        createConfig(['memory_limit', '1GB'], ['threads', '3'], ['threads', '2']),
+      ]) {
+        const db2 = await duckdb.get_or_create_from_cache(cache, ':memory:shared', sameConfig);
+        duckdb.close_sync(db2);
+      }
+      // DuckDB compares the options that were given, including refused ones.
+      const refusedOptionConfig = createConfig(['threads', '2'], ['memory_limit', '1GB']);
+      expect(() =>
+        duckdb.set_config(refusedOptionConfig, 'threads', 'abc'),
+      ).toThrowError(/^Failed to set config$/);
+      for (const otherConfig of [
+        undefined,
+        createConfig(['threads', '3'], ['memory_limit', '1GB']),
+        refusedOptionConfig,
+      ]) {
+        await expect(
+          duckdb.get_or_create_from_cache(cache, ':memory:shared', otherConfig),
+        ).rejects.toThrowError(
+          /Can't open a connection to same database file with a different configuration/,
+        );
+      }
+    } finally {
+      duckdb.close_sync(db);
+    }
+  });
 });
