@@ -36,8 +36,14 @@ const operations = {
   async open(file) {
     return [duckdb.open(file)];
   },
+  async open_with_config(file) {
+    return [duckdb.open(file, createConfig())];
+  },
   async get_or_create_from_cache(file) {
     return [duckdb.get_or_create_from_cache(duckdb.create_instance_cache(), file)];
+  },
+  async get_or_create_from_cache_with_config(file) {
+    return [duckdb.get_or_create_from_cache(duckdb.create_instance_cache(), file, createConfig())];
   },
   async connect(file) {
     return [duckdb.connect(await duckdb.open(file))];
@@ -89,6 +95,12 @@ const operations = {
     return ops;
   },
 };
+
+function createConfig() {
+  const config = duckdb.create_config();
+  duckdb.set_config(config, 'threads', '2');
+  return config;
+}
 
 async function connect(file) {
   return duckdb.connect(await duckdb.open(file));

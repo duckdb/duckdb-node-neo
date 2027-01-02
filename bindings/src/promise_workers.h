@@ -2,9 +2,10 @@
 
 #include "conversion_helpers.h"
 #include "externals.h"
-#include "bindings_config.h"
+#include "config_calls.h"
 #include <optional>
 #include <string>
+#include <vector>
 
 // Promise workers
 
@@ -58,42 +59,6 @@ private:
 
 };
 
-// A config with the default duckdb_api value, for opening a database when no
-// config was given. Destroys the config, if one was created, when it goes out of
-// scope; a database doesn't need its config after the open returns.
-class DefaultConfig {
-
-public:
-
-  DefaultConfig() = default;
-  DefaultConfig(const DefaultConfig &) = delete;
-  DefaultConfig &operator=(const DefaultConfig &) = delete;
-
-  ~DefaultConfig() {
-    duckdb_destroy_config(&config_);
-  }
-
-  // Call at most once. Returns an error message, or null on success.
-  const char *Create() {
-    if (duckdb_create_config(&config_)) {
-      return "Failed to create config";
-    }
-    if (duckdb_set_config(config_, "duckdb_api", DEFAULT_DUCKDB_API)) {
-      return "Failed to set duckdb_api";
-    }
-    return nullptr;
-  }
-
-  duckdb_config Get() const {
-    return config_;
-  }
-
-private:
-
-  duckdb_config config_ = nullptr;
-
-};
-
 class GetOrCreateFromCacheWorker : public PromiseWorker {
 
 public:
@@ -103,8 +68,7 @@ public:
       instance_cache_(GetInstanceCacheFromExternal(env, instanceCacheValue)),
       instanceCacheValueRef_(MakeValueRef(instanceCacheValue)),
       path_(path),
-      config_(configValue.IsUndefined() ? nullptr : GetConfigFromExternal(env, configValue)),
-      configValueRef_(MakeValueRef(configValue))
+      config_calls_(GetConfigCallsFromValue(env, configValue))
     {
     }
 
@@ -115,16 +79,13 @@ protected:
     if (path_) {
       path = path_->c_str();
     }
-    DefaultConfig default_config;
-    if (!config_) {
-      if (auto config_error = default_config.Create()) {
-        SetError(config_error);
-        return;
-      }
+    NativeConfig config;
+    if (auto config_error = config.Create(config_calls_)) {
+      SetError(*config_error);
+      return;
     }
-    auto config = config_ ? config_ : default_config.Get();
     char *error = nullptr;
-    if (duckdb_get_or_create_from_cache(instance_cache_, path, &database_, config, &error)) {
+    if (duckdb_get_or_create_from_cache(instance_cache_, path, &database_, config.Get(), &error)) {
       if (error != nullptr) {
         SetError(error);
         duckdb_free(error);
@@ -143,8 +104,7 @@ private:
   duckdb_instance_cache instance_cache_;
   Napi::Reference<Napi::Value> instanceCacheValueRef_;
   std::optional<std::string> path_;
-  duckdb_config config_;
-  Napi::Reference<Napi::Value> configValueRef_;
+  std::vector<duckdb_config_call> config_calls_;
   duckdb_database database_ = nullptr;
 
 };
@@ -156,8 +116,7 @@ public:
   OpenWorker(Napi::Env env, std::optional<std::string> path, Napi::Value configValue)
     : PromiseWorker(env),
     path_(path),
-    config_(configValue.IsUndefined() ? nullptr : GetConfigFromExternal(env, configValue)),
-    configValueRef_(MakeValueRef(configValue))
+    config_calls_(GetConfigCallsFromValue(env, configValue))
   {
   }
 
@@ -168,16 +127,13 @@ protected:
     if (path_) {
       path = path_->c_str();
     }
-    DefaultConfig default_config;
-    if (!config_) {
-      if (auto config_error = default_config.Create()) {
-        SetError(config_error);
-        return;
-      }
+    NativeConfig config;
+    if (auto config_error = config.Create(config_calls_)) {
+      SetError(*config_error);
+      return;
     }
-    auto config = config_ ? config_ : default_config.Get();
     char *error = nullptr;
-    if (duckdb_open_ext(path, &database_, config, &error)) {
+    if (duckdb_open_ext(path, &database_, config.Get(), &error)) {
       if (error != nullptr) {
         SetError(error);
         duckdb_free(error);
@@ -194,8 +150,7 @@ protected:
 private:
 
   std::optional<std::string> path_;
-  duckdb_config config_;
-  Napi::Reference<Napi::Value> configValueRef_;
+  std::vector<duckdb_config_call> config_calls_;
   duckdb_database database_ = nullptr;
 
 };

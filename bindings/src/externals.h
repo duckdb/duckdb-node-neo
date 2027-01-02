@@ -2,6 +2,7 @@
 
 #include "napi_setup.h"
 #include "duckdb.h"
+#include "config_calls.h"
 #include "connection_interrupter.h"
 #include "finalizer_scope.h"
 #include "type_tags.h"
@@ -11,6 +12,7 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <vector>
 
 // Externals
 
@@ -191,19 +193,35 @@ inline duckdb_client_context GetClientContextFromExternal(Napi::Env env, Napi::V
   return GetConnectedClientContextHolderFromExternal(env, value)->client_context;
 }
 
-inline void FinalizeConfig(Napi::BasicEnv, duckdb_config config) {
-  if (config) {
-    duckdb_destroy_config(&config);
-    config = nullptr;
+// Only used on the JS thread. An open copies the calls, and makes them again on a
+// native config of its own on a worker thread.
+struct duckdb_config_holder {
+  // Checks each option as it is set. Never used to open a database.
+  NativeConfig native_config;
+  // Every set_config call, in order. Setting custom_user_agent appends to it, so an
+  // earlier call for the same option still counts. So does a call that failed: the
+  // instance cache compares the options that were given, including refused ones.
+  std::vector<duckdb_config_call> calls;
+};
+
+inline void FinalizeConfigHolder(Napi::BasicEnv, duckdb_config_holder *holder_ptr) {
+  delete holder_ptr;
+}
+
+inline Napi::External<duckdb_config_holder> CreateExternalForConfig(Napi::Env env, std::unique_ptr<duckdb_config_holder> holder) {
+  return CreateExternal<duckdb_config_holder>(env, ConfigTypeTag, holder.release(), FinalizeConfigHolder);
+}
+
+inline duckdb_config_holder *GetConfigHolderFromExternal(Napi::Env env, Napi::Value value) {
+  return GetDataFromExternal<duckdb_config_holder>(env, ConfigTypeTag, value, "Invalid config argument");
+}
+
+// Returns a copy of the config's set_config calls, or none if value is undefined.
+inline std::vector<duckdb_config_call> GetConfigCallsFromValue(Napi::Env env, Napi::Value value) {
+  if (value.IsUndefined()) {
+    return {};
   }
-}
-
-inline Napi::External<_duckdb_config> CreateExternalForConfig(Napi::Env env, duckdb_config config) {
-  return CreateExternal<_duckdb_config>(env, ConfigTypeTag, config, FinalizeConfig);
-}
-
-inline duckdb_config GetConfigFromExternal(Napi::Env env, Napi::Value value) {
-  return GetDataFromExternal<_duckdb_config>(env, ConfigTypeTag, value, "Invalid config argument");
+  return GetConfigHolderFromExternal(env, value)->calls;
 }
 
 // Registering copies the option's fields into the database, so the handle is

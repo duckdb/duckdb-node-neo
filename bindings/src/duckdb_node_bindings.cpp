@@ -11,7 +11,6 @@
 
 #include "duckdb.h"
 
-#include "bindings_config.h"
 #include "conversion_helpers.h"
 #include "externals.h"
 #include "log_storage_helpers.h"
@@ -2096,17 +2095,11 @@ private:
   // function create_config(): Config
   Napi::Value create_config(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    duckdb_config config;
-    if (duckdb_create_config(&config)) {
-      duckdb_destroy_config(&config);
-      throw Napi::Error::New(env, "Failed to create config");
+    auto config_holder = std::make_unique<duckdb_config_holder>();
+    if (auto error = config_holder->native_config.Create()) {
+      throw Napi::Error::New(env, *error);
     }
-    // Set the default duckdb_api value for the bindings. Can be overridden.
-    if (duckdb_set_config(config, "duckdb_api", DEFAULT_DUCKDB_API)) {
-      duckdb_destroy_config(&config);
-      throw Napi::Error::New(env, "Failed to set duckdb_api");
-    }
-    return CreateExternalForConfig(env, config);
+    return CreateExternalForConfig(env, std::move(config_holder));
   }
 
   // DUCKDB_C_API size_t duckdb_config_count(void);
@@ -2135,10 +2128,12 @@ private:
   // function set_config(config: Config, name: string, option: string): void
   Napi::Value set_config(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto config = GetConfigFromExternal(env, info[0]);
+    auto config_holder = GetConfigHolderFromExternal(env, info[0]);
     std::string name = info[1].As<Napi::String>();
     std::string option = info[2].As<Napi::String>();
-    if (duckdb_set_config(config, name.c_str(), option.c_str())) {
+    auto state = duckdb_set_config(config_holder->native_config.Get(), name.c_str(), option.c_str());
+    config_holder->calls.push_back({ std::move(name), std::move(option), state });
+    if (state) {
       throw Napi::Error::New(env, "Failed to set config");
     }
     return env.Undefined();
