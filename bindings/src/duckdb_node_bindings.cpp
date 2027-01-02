@@ -2469,7 +2469,7 @@ private:
     auto env = info.Env();
     auto child_logical_type = GetLogicalTypeFromExternal(env, info[0]);
     auto list_logical_type = duckdb_create_list_type(child_logical_type);
-    return CreateExternalForLogicalType(env, list_logical_type);
+    return CreateExternalForNonNullLogicalType(env, list_logical_type, "Failed to create LIST type");
   }
 
   // DUCKDB_C_API duckdb_logical_type duckdb_create_array_type(duckdb_logical_type type, idx_t array_size);
@@ -2479,7 +2479,8 @@ private:
     auto child_logical_type = GetLogicalTypeFromExternal(env, info[0]);
     auto array_size = GetUInt32FromNumber(env, info[1].As<Napi::Number>(), "array_size");
     auto array_logical_type = duckdb_create_array_type(child_logical_type, array_size);
-    return CreateExternalForLogicalType(env, array_logical_type);
+    return CreateExternalForNonNullLogicalType(env, array_logical_type,
+      "Failed to create ARRAY type of size " + std::to_string(array_size));
   }
 
   // DUCKDB_C_API duckdb_logical_type duckdb_create_map_type(duckdb_logical_type key_type, duckdb_logical_type value_type);
@@ -2489,7 +2490,7 @@ private:
     auto key_logical_type = GetLogicalTypeFromExternal(env, info[0]);
     auto value_logical_type = GetLogicalTypeFromExternal(env, info[1]);
     auto map_logical_type = duckdb_create_map_type(key_logical_type, value_logical_type);
-    return CreateExternalForLogicalType(env, map_logical_type);
+    return CreateExternalForNonNullLogicalType(env, map_logical_type, "Failed to create MAP type");
   }
 
   // DUCKDB_C_API duckdb_logical_type duckdb_create_union_type(duckdb_logical_type *member_types, const char **member_names, idx_t member_count);
@@ -2513,7 +2514,7 @@ private:
       member_names[i] = member_names_strings[i].c_str();
     }
     auto union_logical_type = duckdb_create_union_type(member_types.data(), member_names.data(), member_count);
-    return CreateExternalForLogicalType(env, union_logical_type);
+    return CreateExternalForNonNullLogicalType(env, union_logical_type, "Failed to create UNION type");
   }
 
   // DUCKDB_C_API duckdb_logical_type duckdb_create_struct_type(duckdb_logical_type *member_types, const char **member_names, idx_t member_count);
@@ -2537,7 +2538,7 @@ private:
       member_names[i] = member_names_strings[i].c_str();
     }
     auto struct_logical_type = duckdb_create_struct_type(member_types.data(), member_names.data(), member_count);
-    return CreateExternalForLogicalType(env, struct_logical_type);
+    return CreateExternalForNonNullLogicalType(env, struct_logical_type, "Failed to create STRUCT type");
   }
 
   // DUCKDB_C_API duckdb_logical_type duckdb_create_enum_type(const char **member_names, idx_t member_count);
@@ -2555,7 +2556,8 @@ private:
       member_names[i] = member_names_strings[i].c_str();
     }
     auto enum_logical_type = duckdb_create_enum_type(member_names.data(), member_count);
-    return CreateExternalForLogicalType(env, enum_logical_type);
+    return CreateExternalForNonNullLogicalType(env, enum_logical_type,
+      "Failed to create ENUM type. Its values may not be unique.");
   }
 
   // DUCKDB_C_API duckdb_logical_type duckdb_create_decimal_type(uint8_t width, uint8_t scale);
@@ -2565,7 +2567,8 @@ private:
     auto width = GetUInt8FromNumber(env, info[0].As<Napi::Number>(), "width");
     auto scale = GetUInt8FromNumber(env, info[1].As<Napi::Number>(), "scale");
     auto decimal_logical_type = duckdb_create_decimal_type(width, scale);
-    return CreateExternalForLogicalType(env, decimal_logical_type);
+    return CreateExternalForNonNullLogicalType(env, decimal_logical_type,
+      "Failed to create DECIMAL(" + std::to_string(width) + "," + std::to_string(scale) + ") type");
   }
 
   // DUCKDB_C_API duckdb_type duckdb_get_type_id(duckdb_logical_type type);
@@ -2641,7 +2644,7 @@ private:
     auto env = info.Env();
     auto list_logical_type = GetLogicalTypeFromExternal(env, info[0]);
     auto child_logical_type = duckdb_list_type_child_type(list_logical_type);
-    return CreateExternalForLogicalType(env, child_logical_type);
+    return CreateExternalForNonNullLogicalType(env, child_logical_type, "Type is not a LIST or MAP");
   }
 
   // DUCKDB_C_API duckdb_logical_type duckdb_array_type_child_type(duckdb_logical_type type);
@@ -2650,7 +2653,7 @@ private:
     auto env = info.Env();
     auto array_logical_type = GetLogicalTypeFromExternal(env, info[0]);
     auto child_logical_type = duckdb_array_type_child_type(array_logical_type);
-    return CreateExternalForLogicalType(env, child_logical_type);
+    return CreateExternalForNonNullLogicalType(env, child_logical_type, "Type is not an ARRAY");
   }
 
   // DUCKDB_C_API idx_t duckdb_array_type_array_size(duckdb_logical_type type);
@@ -2668,7 +2671,7 @@ private:
     auto env = info.Env();
     auto map_logical_type = GetLogicalTypeFromExternal(env, info[0]);
     auto key_logical_type = duckdb_map_type_key_type(map_logical_type);
-    return CreateExternalForLogicalType(env, key_logical_type);
+    return CreateExternalForNonNullLogicalType(env, key_logical_type, "Type is not a MAP");
   }
 
   // DUCKDB_C_API duckdb_logical_type duckdb_map_type_value_type(duckdb_logical_type type);
@@ -2677,7 +2680,7 @@ private:
     auto env = info.Env();
     auto map_logical_type = GetLogicalTypeFromExternal(env, info[0]);
     auto value_logical_type = duckdb_map_type_value_type(map_logical_type);
-    return CreateExternalForLogicalType(env, value_logical_type);
+    return CreateExternalForNonNullLogicalType(env, value_logical_type, "Type is not a MAP");
   }
 
   // DUCKDB_C_API idx_t duckdb_struct_type_child_count(duckdb_logical_type type);

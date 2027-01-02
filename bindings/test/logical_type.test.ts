@@ -176,4 +176,79 @@ suite('logical_type', () => {
     const int_type = duckdb.create_logical_type(duckdb.Type.INTEGER);
     expect(duckdb.geometry_type_get_crs(int_type)).toBeNull();
   });
+  // DuckDB returns null for these; using that type would crash.
+  suite('types DuckDB refuses', () => {
+    const integer = () => duckdb.create_logical_type(duckdb.Type.INTEGER);
+    test('array size', () => {
+      for (const size of [0, 99999]) {
+        const array_type = duckdb.create_array_type(integer(), size);
+        expect(duckdb.get_type_id(array_type)).toBe(duckdb.Type.ARRAY);
+        expect(duckdb.array_type_array_size(array_type)).toBe(size);
+      }
+      expect(() => duckdb.create_array_type(integer(), 100000)).toThrowError(
+        'Failed to create ARRAY type of size 100000',
+      );
+      expect(() => duckdb.create_array_type(integer(), 2 ** 32 - 1)).toThrowError(
+        'Failed to create ARRAY type of size 4294967295',
+      );
+    });
+    test('decimal width and scale', () => {
+      const decimal_type = duckdb.create_decimal_type(38, 38);
+      expect(duckdb.decimal_width(decimal_type)).toBe(38);
+      expect(duckdb.decimal_scale(decimal_type)).toBe(38);
+      for (const [width, scale] of [[39, 0], [5, 6], [0, 0]]) {
+        expect(() => duckdb.create_decimal_type(width, scale)).toThrowError(
+          `Failed to create DECIMAL(${width},${scale}) type`,
+        );
+      }
+    });
+    test('duplicate enum values', () => {
+      expect(() => duckdb.create_enum_type(['a', 'b', 'a'])).toThrowError(
+        'Failed to create ENUM type. Its values may not be unique.',
+      );
+    });
+  });
+  // DuckDB returns null for these too.
+  suite('accessors on the wrong type', () => {
+    const integer = () => duckdb.create_logical_type(duckdb.Type.INTEGER);
+    const list = () => duckdb.create_list_type(integer());
+    const array = () => duckdb.create_array_type(integer(), 3);
+    const map = () => duckdb.create_map_type(integer(), integer());
+    test('list_type_child_type', () => {
+      for (const type of [integer(), array()]) {
+        expect(() => duckdb.list_type_child_type(type)).toThrowError(
+          'Type is not a LIST or MAP',
+        );
+      }
+      // A MAP is a LIST of key and value STRUCTs.
+      const entry_type = duckdb.list_type_child_type(map());
+      expect(duckdb.get_type_id(entry_type)).toBe(duckdb.Type.STRUCT);
+      expect(duckdb.struct_type_child_count(entry_type)).toBe(2);
+    });
+    test('array_type_child_type', () => {
+      for (const type of [integer(), list()]) {
+        expect(() => duckdb.array_type_child_type(type)).toThrowError(
+          'Type is not an ARRAY',
+        );
+      }
+    });
+    test('map_type_key_type and map_type_value_type', () => {
+      for (const type of [integer(), list()]) {
+        expect(() => duckdb.map_type_key_type(type)).toThrowError(
+          'Type is not a MAP',
+        );
+        expect(() => duckdb.map_type_value_type(type)).toThrowError(
+          'Type is not a MAP',
+        );
+      }
+    });
+    test('struct_type_child_type and union_type_member_type', () => {
+      expect(() => duckdb.struct_type_child_type(integer(), 0)).toThrowError(
+        'struct entry index 0 is out of range (count: 0)',
+      );
+      expect(() => duckdb.union_type_member_type(integer(), 0)).toThrowError(
+        'union member index 0 is out of range (count: 0)',
+      );
+    });
+  });
 });

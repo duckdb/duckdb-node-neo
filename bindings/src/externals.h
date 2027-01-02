@@ -789,6 +789,19 @@ inline Napi::External<_duckdb_logical_type> CreateExternalForLogicalType(Napi::E
   return CreateExternal<_duckdb_logical_type>(env, LogicalTypeTypeTag, logical_type, FinalizeLogicalType);
 }
 
+// Throws if the type is null, which is how DuckDB reports that it refused to
+// create a type, or that an accessor was given the wrong kind of type.
+inline Napi::External<_duckdb_logical_type> CreateExternalForNonNullLogicalType(
+  Napi::Env env,
+  duckdb_logical_type logical_type,
+  const std::string &failure_message
+) {
+  if (!logical_type) {
+    throw Napi::Error::New(env, failure_message);
+  }
+  return CreateExternalForLogicalType(env, logical_type);
+}
+
 inline Napi::External<_duckdb_logical_type> CreateExternalForLogicalTypeWithoutFinalizer(Napi::Env env, duckdb_logical_type logical_type) {
   return CreateExternalWithoutFinalizer<_duckdb_logical_type>(env, LogicalTypeTypeTag, logical_type);
 }
