@@ -57,8 +57,7 @@ struct ScalarFunctionBindCallbackTraits {
     return "ScalarFunctionBind";
   }
 
-  static void Call(Napi::Env env, Napi::Function callback, const Payload &payload) {
-    DuckDBCallbackScope callback_scope;
+  static void Call(Napi::Env env, Napi::Function callback, const Payload &payload, const DuckDBCallbackScope &callback_scope) {
     callback.Call(
       env.Undefined(),
       {
@@ -79,8 +78,7 @@ struct ScalarFunctionInitCallbackTraits {
     return "ScalarFunctionInit";
   }
 
-  static void Call(Napi::Env env, Napi::Function callback, const Payload &payload) {
-    DuckDBCallbackScope callback_scope;
+  static void Call(Napi::Env env, Napi::Function callback, const Payload &payload, const DuckDBCallbackScope &callback_scope) {
     callback.Call(
       env.Undefined(),
       {
@@ -105,8 +103,7 @@ struct ScalarFunctionMainCallbackTraits {
     return "ScalarFunctionMain";
   }
 
-  static void Call(Napi::Env env, Napi::Function callback, const Payload &payload) {
-    DuckDBCallbackScope callback_scope;
+  static void Call(Napi::Env env, Napi::Function callback, const Payload &payload, const DuckDBCallbackScope &callback_scope) {
     // DuckDB's flattened input may hold only its rows; the output holds as many.
     auto input_size = duckdb_data_chunk_get_size(payload.input);
     ZeroStringData(payload.output, 0, input_size);

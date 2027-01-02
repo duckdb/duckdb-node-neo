@@ -86,7 +86,8 @@ const std::shared_ptr<T> &GetSharedHolderFromExternal(Napi::Env env, const napi_
 // The info objects, data chunks and vectors passed to a callback are valid only
 // while it runs. Each call makes one scope, shared with the externals it passes
 // and with the vectors taken from them, and ends it when the JS callback returns
-// or throws. An external used after that throws. Both happen on the JS thread.
+// or throws, or earlier if the call is stopped (see js_thread_calls.h). An external
+// used after that throws. Both happen on the JS thread.
 //
 // Buffers read from those vectors need no guard: this addon builds without
 // external buffers, so they are copies.
@@ -98,7 +99,7 @@ struct duckdb_callback_scope {
 // Ends its scope when destroyed, including when the callback throws.
 class DuckDBCallbackScope {
 public:
-  DuckDBCallbackScope() : scope(std::make_shared<duckdb_callback_scope>()) {}
+  explicit DuckDBCallbackScope(std::shared_ptr<duckdb_callback_scope> scope_in) : scope(std::move(scope_in)) {}
   ~DuckDBCallbackScope() {
     scope->ended = true;
   }
