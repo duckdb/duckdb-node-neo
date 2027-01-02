@@ -268,8 +268,9 @@ const scenarios = {
       connections.push(connection);
     }
     const other = await connect(4);
-    process.on('exit', () => {
-      // The queued query can't have started.
+    // Before the addon's own listener, which frees the pool's threads. Until then,
+    // the queued query can't have started.
+    process.prependListener('exit', () => {
       assert(!fs.existsSync(file));
     });
     const infinite = Object.values(families).map(({ query }) => query);
