@@ -148,6 +148,30 @@ const scenarios = {
     }
     duckdb.close_sync(db);
   },
+
+  async execute_prepared_and_pending() {
+    const db = await duckdb.open();
+    for (let i = 0; i < iterations; i++) {
+      const connection = await duckdb.connect(db);
+      const prepared = await duckdb.prepare(connection, slowQuery);
+      const op =
+        i % 3 === 0
+          ? duckdb.execute_prepared(prepared)
+          : i % 3 === 1
+            ? duckdb.execute_prepared_streaming(prepared)
+            : duckdb.execute_pending(duckdb.pending_prepared(prepared));
+      const settled = Promise.allSettled([op]);
+      duckdb.disconnect_sync(connection);
+      const [result] = await expectAllResolve('execute', settled);
+      // An open streaming result would keep the connection open.
+      duckdb.destroy_result_sync(result);
+      // The disconnect isn't deferred any longer.
+      await expectRejects('execute after disconnect', duckdb.execute_prepared(prepared),
+        'after its connection was closed');
+    }
+    duckdb.close_sync(db);
+  },
+
   async execute_prepared_destroyed() {
     const db = await duckdb.open();
     const connection = await duckdb.connect(db);

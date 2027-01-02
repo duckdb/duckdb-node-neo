@@ -70,8 +70,7 @@ struct CopyFunctionBindCallbackTraits {
     return "CopyFunctionBind";
   }
 
-  static void Call(Napi::Env env, Napi::Function callback, const Payload &payload) {
-    DuckDBCallbackScope callback_scope;
+  static void Call(Napi::Env env, Napi::Function callback, const Payload &payload, const DuckDBCallbackScope &callback_scope) {
     callback.Call(
       env.Undefined(),
       {
@@ -92,8 +91,7 @@ struct CopyFunctionGlobalInitCallbackTraits {
     return "CopyFunctionGlobalInit";
   }
 
-  static void Call(Napi::Env env, Napi::Function callback, const Payload &payload) {
-    DuckDBCallbackScope callback_scope;
+  static void Call(Napi::Env env, Napi::Function callback, const Payload &payload, const DuckDBCallbackScope &callback_scope) {
     callback.Call(
       env.Undefined(),
       {
@@ -117,8 +115,7 @@ struct CopyFunctionSinkCallbackTraits {
     return "CopyFunctionSink";
   }
 
-  static void Call(Napi::Env env, Napi::Function callback, const Payload &payload) {
-    DuckDBCallbackScope callback_scope;
+  static void Call(Napi::Env env, Napi::Function callback, const Payload &payload, const DuckDBCallbackScope &callback_scope) {
     callback.Call(
       env.Undefined(),
       {
@@ -141,8 +138,7 @@ struct CopyFunctionFinalizeCallbackTraits {
     return "CopyFunctionFinalize";
   }
 
-  static void Call(Napi::Env env, Napi::Function callback, const Payload &payload) {
-    DuckDBCallbackScope callback_scope;
+  static void Call(Napi::Env env, Napi::Function callback, const Payload &payload, const DuckDBCallbackScope &callback_scope) {
     callback.Call(
       env.Undefined(),
       {

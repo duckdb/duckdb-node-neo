@@ -1,6 +1,7 @@
 #pragma once
 
 #include "napi_setup.h"
+#include "js_thread_calls.h"
 #include <atomic>
 #include <memory>
 #include <mutex>
@@ -98,8 +99,23 @@ public:
     return alive;
   }
 
+  // The calls that other threads wait for this env's JS thread to run.
+  const std::shared_ptr<JSThreadCalls> &Calls() const {
+    return calls;
+  }
+
+  // Makes sure that the calls above stop when the process or Worker exits. Called
+  // on the JS thread whenever a function is registered that can make such calls.
+  // Can run JS, so call this before getting anything that JS could destroy.
+  void ListenForExit() {
+    if (exit_listener) {
+      exit_listener->Add();
+    }
+  }
+
   // Called on the JS thread when the addon is torn down.
   void Shutdown() {
+    exit_listener.reset();
     std::lock_guard<std::mutex> lock(mutex);
     if (!alive) {
       return;
@@ -147,7 +163,10 @@ public:
 
 private:
 
-  explicit NapiRefReaper(Napi::Env env) : js_thread_id(std::this_thread::get_id()), alive(true) {
+  explicit NapiRefReaper(Napi::Env env)
+    : js_thread_id(std::this_thread::get_id()),
+      exit_listener(std::make_unique<JSThreadCallsExitListener>(env, calls)),
+      alive(true) {
     tsfn = Napi::ThreadSafeFunction::New(
       env,
       Napi::Function::New(env, [](const Napi::CallbackInfo&) {}), // never called; the work is in the call's own callback
@@ -170,6 +189,9 @@ private:
   }
 
   std::thread::id js_thread_id;
+  const std::shared_ptr<JSThreadCalls> calls = std::make_shared<JSThreadCalls>();
+  // Only used on the JS thread. Reset by Shutdown, while the env still exists.
+  std::unique_ptr<JSThreadCallsExitListener> exit_listener;
   Napi::ThreadSafeFunction tsfn;
   std::mutex mutex;
   // Written under the mutex, but read without it on the JS thread fast path.

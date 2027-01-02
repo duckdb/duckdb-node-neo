@@ -1575,6 +1575,7 @@ private:
   // function register_copy_function(connection: Connection, copy_function: CopyFunction): void
   Napi::Value register_copy_function(const Napi::CallbackInfo& info) {
     auto env = info.Env();
+    ref_reaper->ListenForExit();
     auto &connection_holder = GetConnectionHolderFromExternal(env, info[0]);
     auto holder = GetLiveCopyFunctionHolderFromExternal(env, info[1]);
     if (duckdb_register_copy_function(GetConnectionOfHolder(*connection_holder), holder->copy_function)) {
@@ -2767,14 +2768,16 @@ private:
   // function pending_prepared(prepared_statement: PreparedStatement): PendingResult
   Napi::Value pending_prepared(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto prepared_statement = GetPreparedStatementFromExternal(env, info[0]);
+    auto holder = GetLivePreparedStatementHolderFromExternal(env, info[0]);
     duckdb_pending_result pending_result = nullptr;
-    if (duckdb_pending_prepared(prepared_statement, &pending_result)) {
+    // This can bind the statement again.
+    DuckDBConnectionScope connection_scope(ConnectionInFlight(holder->connection_holder).Interrupter());
+    if (duckdb_pending_prepared(holder->prepared, &pending_result)) {
       std::string error = duckdb_pending_error(pending_result);
       duckdb_destroy_pending(&pending_result);
       throw Napi::Error::New(env, error);
     }
-    return CreateExternalForPendingResult(env, pending_result);
+    return CreateExternalForPendingResult(env, pending_result, holder->connection_holder);
   }
 
   // DUCKDB_C_API void duckdb_destroy_pending(duckdb_pending_result *pending_result);
@@ -3368,14 +3371,16 @@ private:
   // function pending_prepared_streaming(prepared_statement: PreparedStatement): PendingResult
   Napi::Value pending_prepared_streaming(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto prepared_statement = GetPreparedStatementFromExternal(env, info[0]);
+    auto holder = GetLivePreparedStatementHolderFromExternal(env, info[0]);
     duckdb_pending_result pending_result = nullptr;
-    if (duckdb_pending_prepared_streaming(prepared_statement, &pending_result)) {
+    // This can bind the statement again.
+    DuckDBConnectionScope connection_scope(ConnectionInFlight(holder->connection_holder).Interrupter());
+    if (duckdb_pending_prepared_streaming(holder->prepared, &pending_result)) {
       std::string error = duckdb_pending_error(pending_result);
       duckdb_destroy_pending(&pending_result);
       throw Napi::Error::New(env, error);
     }
-    return CreateExternalForPendingResult(env, pending_result);
+    return CreateExternalForPendingResult(env, pending_result, holder->connection_holder);
   }
 
   // #endif
@@ -3699,7 +3704,6 @@ private:
     auto func = info[1].As<Napi::Function>();
     holder->EnsureInternalExtraInfo(ref_reaper);
     holder->internal_extra_info->SetBindFunction(env, func);
-    duckdb_scalar_function_set_bind(holder->scalar_function, &ScalarFunctionBindFunction);
     return env.Undefined();
   }
 
@@ -3707,17 +3711,14 @@ private:
   // function scalar_function_set_bind_data(info: ScalarFunctionBindInfo, bind_data: object): void
   Napi::Value scalar_function_set_bind_data(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto bind_info = GetScalarFunctionBindInfoFromExternal(env, info[0]);
+    auto bind_call = GetScalarFunctionBindCallFromExternal(env, info[0]);
     auto user_bind_data = info[1].As<Napi::Object>();
-    auto internal_bind_data = new ScalarFunctionInternalBindData();
-    internal_bind_data->SetUserBindData(ref_reaper, user_bind_data);
-    duckdb_scalar_function_set_bind_data(bind_info, internal_bind_data, reinterpret_cast<duckdb_delete_callback_t>(DeleteScalarFunctionInternalBindData));
-    duckdb_scalar_function_set_bind_data_copy(bind_info, reinterpret_cast<duckdb_copy_callback_t>(CopyScalarFunctionInternalBindData));
+    bind_call.internal_bind_data->SetUserBindData(ref_reaper, user_bind_data);
     return env.Undefined();
   }
 
   // DUCKDB_C_API void duckdb_scalar_function_set_bind_data_copy(duckdb_bind_info info, duckdb_copy_callback_t copy);
-  // not exposed: handled by scalar_function_set_bind_data
+  // not exposed: handled by ScalarFunctionBindFunction
 
   // DUCKDB_C_API void duckdb_scalar_function_bind_set_error(duckdb_bind_info info, const char *error);
   // function scalar_function_bind_set_error(bind_info: ScalarFunctionBindInfo, error: string): void
@@ -3745,6 +3746,7 @@ private:
   // function register_scalar_function(connection: Connection, scalar_function: ScalarFunction): void
   Napi::Value register_scalar_function(const Napi::CallbackInfo& info) {
     auto env = info.Env();
+    ref_reaper->ListenForExit();
     auto &connection_holder = GetConnectionHolderFromExternal(env, info[0]);
     auto holder = GetLiveScalarFunctionHolderFromExternal(env, info[1]);
     if (duckdb_register_scalar_function(GetConnectionOfHolder(*connection_holder), holder->scalar_function)) {
@@ -4064,6 +4066,7 @@ private:
   // function register_table_function(connection: Connection, table_function: TableFunction): void
   Napi::Value register_table_function(const Napi::CallbackInfo& info) {
     auto env = info.Env();
+    ref_reaper->ListenForExit();
     auto &connection_holder = GetConnectionHolderFromExternal(env, info[0]);
     auto holder = GetLiveTableFunctionHolderFromExternal(env, info[1]);
     if (duckdb_register_table_function(GetConnectionOfHolder(*connection_holder), holder->table_function)) {

@@ -60,8 +60,7 @@ struct TableFunctionBindCallbackTraits {
     return "TableFunctionBind";
   }
 
-  static void Call(Napi::Env env, Napi::Function callback, const Payload &payload) {
-    DuckDBCallbackScope callback_scope;
+  static void Call(Napi::Env env, Napi::Function callback, const Payload &payload, const DuckDBCallbackScope &callback_scope) {
     callback.Call(
       env.Undefined(),
       {
@@ -82,8 +81,7 @@ struct TableFunctionInitCallbackTraits {
     return "TableFunctionInit";
   }
 
-  static void Call(Napi::Env env, Napi::Function callback, const Payload &payload) {
-    DuckDBCallbackScope callback_scope;
+  static void Call(Napi::Env env, Napi::Function callback, const Payload &payload, const DuckDBCallbackScope &callback_scope) {
     callback.Call(
       env.Undefined(),
       {
@@ -104,8 +102,7 @@ struct TableFunctionLocalInitCallbackTraits {
     return "TableFunctionLocalInit";
   }
 
-  static void Call(Napi::Env env, Napi::Function callback, const Payload &payload) {
-    DuckDBCallbackScope callback_scope;
+  static void Call(Napi::Env env, Napi::Function callback, const Payload &payload, const DuckDBCallbackScope &callback_scope) {
     callback.Call(
       env.Undefined(),
       {
@@ -129,8 +126,7 @@ struct TableFunctionMainCallbackTraits {
     return "TableFunctionMain";
   }
 
-  static void Call(Napi::Env env, Napi::Function callback, const Payload &payload) {
-    DuckDBCallbackScope callback_scope;
+  static void Call(Napi::Env env, Napi::Function callback, const Payload &payload, const DuckDBCallbackScope &callback_scope) {
     ZeroDataChunkStringData(payload.output, duckdb_vector_size());
     callback.Call(
       env.Undefined(),

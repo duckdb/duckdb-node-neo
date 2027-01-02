@@ -2,6 +2,7 @@
 
 #include "napi_setup.h"
 #include "duckdb.h"
+#include "connection_interrupter.h"
 #include "finalizer_scope.h"
 #include "type_tags.h"
 #include <cstdint>
@@ -86,7 +87,8 @@ const std::shared_ptr<T> &GetSharedHolderFromExternal(Napi::Env env, const napi_
 // The info objects, data chunks and vectors passed to a callback are valid only
 // while it runs. Each call makes one scope, shared with the externals it passes
 // and with the vectors taken from them, and ends it when the JS callback returns
-// or throws. An external used after that throws. Both happen on the JS thread.
+// or throws, or earlier if the call is stopped (see js_thread_calls.h). An external
+// used after that throws. Both happen on the JS thread.
 //
 // Buffers read from those vectors need no guard: this addon builds without
 // external buffers, so they are copies.
@@ -98,7 +100,7 @@ struct duckdb_callback_scope {
 // Ends its scope when destroyed, including when the callback throws.
 class DuckDBCallbackScope {
 public:
-  DuckDBCallbackScope() : scope(std::make_shared<duckdb_callback_scope>()) {}
+  explicit DuckDBCallbackScope(std::shared_ptr<duckdb_callback_scope> scope_in) : scope(std::move(scope_in)) {}
   ~DuckDBCallbackScope() {
     scope->ended = true;
   }
@@ -278,10 +280,18 @@ struct duckdb_connection_holder {
   // Set by an explicit disconnect, even while duckdb_disconnect is deferred.
   bool disconnected = false;
   uint32_t in_flight = 0;
+  // Never null.
+  const std::shared_ptr<DuckDBConnectionInterrupter> interrupter =
+    std::make_shared<DuckDBConnectionInterrupter>(connection);
 
-  ~duckdb_connection_holder() {
+  void Disconnect() {
+    interrupter->Disconnect();
     // duckdb_disconnect is a no-op if already disconnected
     duckdb_disconnect(&connection);
+  }
+
+  ~duckdb_connection_holder() {
+    Disconnect();
     if (database_holder) {
       database_holder->connections.erase(connection_id);
     }
@@ -298,17 +308,54 @@ inline duckdb_connection GetConnectionOfHolder(const duckdb_connection_holder &c
 inline void RequestDisconnect(duckdb_connection_holder *connection_holder_ptr) {
   connection_holder_ptr->disconnected = true;
   if (connection_holder_ptr->in_flight == 0) {
-    // duckdb_disconnect is a no-op if already disconnected
-    duckdb_disconnect(&connection_holder_ptr->connection);
+    connection_holder_ptr->Disconnect();
   }
 }
 
 inline void ReleaseConnectionInFlight(duckdb_connection_holder *connection_holder_ptr) {
   connection_holder_ptr->in_flight--;
   if (connection_holder_ptr->disconnected && connection_holder_ptr->in_flight == 0) {
-    duckdb_disconnect(&connection_holder_ptr->connection);
+    connection_holder_ptr->Disconnect();
   }
 }
+
+// Counts a worker as using a connection for as long as this exists. Created and
+// destroyed on the JS thread.
+class ConnectionInFlight {
+
+public:
+
+  // Does nothing if the connection was already disconnected. If that is still
+  // deferred, this defers it further.
+  explicit ConnectionInFlight(const std::weak_ptr<duckdb_connection_holder> &connection_holder_in)
+    : connection_holder(connection_holder_in.lock()) {
+    if (connection_holder && !connection_holder->connection) {
+      connection_holder = nullptr;
+    }
+    if (connection_holder) {
+      connection_holder->in_flight++;
+    }
+  }
+
+  ~ConnectionInFlight() {
+    if (connection_holder) {
+      ReleaseConnectionInFlight(connection_holder.get());
+    }
+  }
+
+  ConnectionInFlight(const ConnectionInFlight &) = delete;
+  ConnectionInFlight &operator=(const ConnectionInFlight &) = delete;
+
+  // Null if the connection was already disconnected. Called on any thread.
+  std::shared_ptr<DuckDBConnectionInterrupter> Interrupter() const {
+    return connection_holder ? connection_holder->interrupter : nullptr;
+  }
+
+private:
+
+  std::shared_ptr<duckdb_connection_holder> connection_holder;
+
+};
 
 // internal_extra_info may be null.
 template<typename InternalExtraInfo>
@@ -761,6 +808,8 @@ struct duckdb_pending_result_holder {
   uint32_t in_flight;
   bool destroy_requested;
   bool executed;
+  // The connection that runs it.
+  const std::weak_ptr<duckdb_connection_holder> connection_holder;
 };
 
 inline void DestroyPendingResultOfHolder(duckdb_pending_result_holder *pending_result_holder_ptr) {
@@ -793,8 +842,8 @@ inline void FinalizePendingResultHolder(Napi::BasicEnv, duckdb_pending_result_ho
   delete pending_result_holder_ptr;
 }
 
-inline Napi::External<duckdb_pending_result_holder> CreateExternalForPendingResult(Napi::Env env, duckdb_pending_result pending_result) {
-  auto pending_result_holder_ptr = new duckdb_pending_result_holder { pending_result, 0, false, false };
+inline Napi::External<duckdb_pending_result_holder> CreateExternalForPendingResult(Napi::Env env, duckdb_pending_result pending_result, const std::weak_ptr<duckdb_connection_holder> &connection_holder) {
+  auto pending_result_holder_ptr = new duckdb_pending_result_holder { pending_result, 0, false, false, connection_holder };
   return CreateExternal<duckdb_pending_result_holder>(env, PendingResultTypeTag, pending_result_holder_ptr, FinalizePendingResultHolder);
 }
 
@@ -823,6 +872,8 @@ struct duckdb_prepared_statement_holder {
   duckdb_prepared_statement prepared;
   uint32_t in_flight;
   bool destroy_requested;
+  // The connection it was prepared on, which also runs it.
+  const std::weak_ptr<duckdb_connection_holder> connection_holder;
 };
 
 inline void RequestPreparedStatementDestroy(duckdb_prepared_statement_holder *prepared_statement_holder_ptr) {
@@ -852,8 +903,8 @@ inline void FinalizePreparedStatementHolder(Napi::BasicEnv, duckdb_prepared_stat
   delete prepared_statement_holder_ptr;
 }
 
-inline Napi::External<duckdb_prepared_statement_holder> CreateExternalForPreparedStatement(Napi::Env env, duckdb_prepared_statement prepared_statement) {
-  auto prepared_statement_holder_ptr = new duckdb_prepared_statement_holder { prepared_statement, 0, false };
+inline Napi::External<duckdb_prepared_statement_holder> CreateExternalForPreparedStatement(Napi::Env env, duckdb_prepared_statement prepared_statement, const std::weak_ptr<duckdb_connection_holder> &connection_holder) {
+  auto prepared_statement_holder_ptr = new duckdb_prepared_statement_holder { prepared_statement, 0, false, connection_holder };
   return CreateExternal<duckdb_prepared_statement_holder>(env, PreparedStatementTypeTag, prepared_statement_holder_ptr, FinalizePreparedStatementHolder);
 }
 
