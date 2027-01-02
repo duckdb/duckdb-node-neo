@@ -1125,7 +1125,10 @@ struct duckdb_vector_holder {
   // Bytes per row of the vector's own data; zero for types without any.
   idx_t element_width;
   bool is_string;
-  // Zero unless the vector is an ARRAY.
+  // LIST or MAP, which is stored as a list.
+  bool is_list;
+  bool is_array;
+  // Zero unless the vector is an ARRAY. An ARRAY's size can be zero too.
   idx_t array_size;
   // Zero unless the vector is stored as a struct (STRUCT, UNION, VARIANT).
   idx_t struct_child_count;
@@ -1406,7 +1409,9 @@ inline Napi::External<duckdb_vector_holder> CreateExternalForVectorHolder(
   auto type_id = duckdb_get_type_id(logical_type.type);
   holder.element_width = GetElementWidth(type_id, logical_type.type);
   holder.is_string = IsStringType(type_id);
-  holder.array_size = type_id == DUCKDB_TYPE_ARRAY ? duckdb_array_type_array_size(logical_type.type) : 0;
+  holder.is_list = type_id == DUCKDB_TYPE_LIST || type_id == DUCKDB_TYPE_MAP;
+  holder.is_array = type_id == DUCKDB_TYPE_ARRAY;
+  holder.array_size = holder.is_array ? duckdb_array_type_array_size(logical_type.type) : 0;
   holder.struct_child_count = duckdb_struct_type_child_count(logical_type.type);
   auto &type_tag = holder.scope ? CallbackVectorTypeTag : VectorTypeTag;
   return CreateExternal<duckdb_vector_holder>(env, type_tag, new duckdb_vector_holder(std::move(holder)),
@@ -1513,6 +1518,29 @@ inline duckdb_vector_holder *GetVectorHolderFromExternal(Napi::Env env, Napi::Va
 
 inline duckdb_vector GetVectorFromExternal(Napi::Env env, Napi::Value value) {
   return GetVectorHolderFromExternal(env, value)->vector;
+}
+
+// Also throws unless the vector is a LIST or MAP. DuckDB doesn't check, and
+// treats another vector's memory as a list's.
+inline duckdb_vector_holder *GetListVectorHolderFromExternal(Napi::Env env, Napi::Value value) {
+  auto vector_holder_ptr = GetVectorHolderFromExternal(env, value);
+  if (!vector_holder_ptr->is_list) {
+    throw Napi::Error::New(env, "Vector is not a LIST or MAP");
+  }
+  return vector_holder_ptr;
+}
+
+inline duckdb_vector GetListVectorFromExternal(Napi::Env env, Napi::Value value) {
+  return GetListVectorHolderFromExternal(env, value)->vector;
+}
+
+// Also throws unless the vector is an ARRAY, which DuckDB doesn't check either.
+inline duckdb_vector_holder *GetArrayVectorHolderFromExternal(Napi::Env env, Napi::Value value) {
+  auto vector_holder_ptr = GetVectorHolderFromExternal(env, value);
+  if (!vector_holder_ptr->is_array) {
+    throw Napi::Error::New(env, "Vector is not an ARRAY");
+  }
+  return vector_holder_ptr;
 }
 
 inline uint64_t GetVectorRowCapacity(const duckdb_vector_holder &vector_holder) {

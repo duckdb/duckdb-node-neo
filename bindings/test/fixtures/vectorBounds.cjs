@@ -42,6 +42,40 @@ function integerChunkVector() {
   return { chunk, vector: duckdb.data_chunk_get_vector(chunk, 0) };
 }
 
+// Vectors of each type name, from create_vector, from a chunk, and as a child.
+function vectorsOfTypes(typeNames) {
+  const integer = duckdb.create_logical_type(duckdb.Type.INTEGER);
+  const types = {
+    INTEGER: integer,
+    DECIMAL: duckdb.create_decimal_type(10, 2),
+    HUGEINT: duckdb.create_logical_type(duckdb.Type.HUGEINT),
+    VARCHAR: duckdb.create_logical_type(duckdb.Type.VARCHAR),
+    LIST: duckdb.create_list_type(integer),
+    MAP: duckdb.create_map_type(integer, integer),
+    ARRAY: duckdb.create_array_type(integer, 3),
+    'empty ARRAY': duckdb.create_array_type(integer, 0),
+    STRUCT: duckdb.create_struct_type([integer], ['a']),
+    UNION: duckdb.create_union_type([integer], ['a']),
+    VARIANT: duckdb.create_logical_type(duckdb.Type.VARIANT),
+  };
+  return typeNames.flatMap((name) => {
+    const chunk = duckdb.create_data_chunk([types[name]]);
+    const parent = duckdb.create_vector(duckdb.create_struct_type([types[name]], ['a']), 10);
+    return [
+      [`${name} vector`, duckdb.create_vector(types[name], 10)],
+      [`${name} chunk vector`, duckdb.data_chunk_get_vector(chunk, 0)],
+      [`${name} child vector`, duckdb.struct_vector_get_child(parent, 0)],
+    ];
+  });
+}
+
+function expectListFunctionThrows(fn) {
+  const typeNames = ['INTEGER', 'DECIMAL', 'HUGEINT', 'VARCHAR', 'ARRAY', 'empty ARRAY', 'STRUCT', 'UNION', 'VARIANT'];
+  for (const [label, vector] of vectorsOfTypes(typeNames)) {
+    expectThrows(label, () => fn(vector), 'Vector is not a LIST or MAP');
+  }
+}
+
 const sizeMessage = "Vector size overflows 64 bits: the type's ARRAY sizes are too large";
 
 async function expectRejects(label, promise, message) {
@@ -246,6 +280,29 @@ const scenarios = {
       () => duckdb.vector_assign_string_element(vector, 0, 'a string longer than twelve bytes'),
       'Vector does not hold strings',
     );
+  },
+
+  async list_get_child_of_another_kind() {
+    expectListFunctionThrows((vector) => duckdb.list_vector_get_child(vector));
+  },
+
+  async list_get_size_of_another_kind() {
+    expectListFunctionThrows((vector) => duckdb.list_vector_get_size(vector));
+  },
+
+  async list_set_size_of_another_kind() {
+    expectListFunctionThrows((vector) => duckdb.list_vector_set_size(vector, 5000));
+  },
+
+  async list_reserve_of_another_kind() {
+    expectListFunctionThrows((vector) => duckdb.list_vector_reserve(vector, 5000));
+  },
+
+  async array_get_child_of_another_kind() {
+    const typeNames = ['INTEGER', 'DECIMAL', 'HUGEINT', 'VARCHAR', 'LIST', 'MAP', 'STRUCT', 'UNION', 'VARIANT'];
+    for (const [label, vector] of vectorsOfTypes(typeNames)) {
+      expectThrows(label, () => duckdb.array_vector_get_child(vector), 'Vector is not an ARRAY');
+    }
   },
 
   // DuckDB flattens a constant ARRAY argument to hold only the input's rows.

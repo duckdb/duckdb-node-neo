@@ -100,6 +100,15 @@ suite('vector bounds', { timeout: testTimeoutMs }, () => {
     test('assigning a string to a vector that does not hold strings', async () => {
       await expectSurvives('string_into_integer_vector');
     });
+    test.each([
+      ['list_vector_get_child', 'list_get_child_of_another_kind'],
+      ['list_vector_get_size', 'list_get_size_of_another_kind'],
+      ['list_vector_set_size', 'list_set_size_of_another_kind'],
+      ['list_vector_reserve', 'list_reserve_of_another_kind'],
+      ['array_vector_get_child', 'array_get_child_of_another_kind'],
+    ])('%s on a vector of another kind', async (_name, scenario) => {
+      await expectSurvives(scenario);
+    });
     test('reading and writing past a flattened constant array argument', async () => {
       await expectSurvives('flattened_constant_array');
     });
@@ -378,6 +387,27 @@ suite('vector bounds', { timeout: testTimeoutMs }, () => {
       const chunk = duckdb.create_data_chunk([duckdb.create_array_type(integerType(), 3)]);
       const child = duckdb.array_vector_get_child(duckdb.data_chunk_get_vector(chunk, 0));
       expectDataBound(child, vectorSize * 3 * 4);
+    });
+    test('an array of size zero has a child with no rows', () => {
+      const vector = duckdb.create_vector(duckdb.create_array_type(integerType(), 0), 10);
+      expectDataBound(duckdb.array_vector_get_child(vector), 0);
+    });
+    test('the list functions accept a MAP, whose child holds its entries', () => {
+      const map = duckdb.create_vector(duckdb.create_map_type(integerType(), integerType()), 10);
+      expect(duckdb.list_vector_get_size(map)).toBe(0);
+      duckdb.list_vector_reserve(map, 5);
+      duckdb.list_vector_set_size(map, 5);
+      expect(duckdb.list_vector_get_size(map)).toBe(5);
+      const entries = duckdb.list_vector_get_child(map);
+      expectDataBound(duckdb.struct_vector_get_child(entries, 0), 20);
+      expectDataBound(duckdb.struct_vector_get_child(entries, 1), 20);
+    });
+    test('the list functions accept the lists inside a VARIANT', () => {
+      const variant = duckdb.create_vector(duckdb.create_logical_type(duckdb.Type.VARIANT), 10);
+      const keys = duckdb.struct_vector_get_child(variant, 0);
+      duckdb.list_vector_set_size(keys, 5);
+      expect(duckdb.list_vector_get_size(keys)).toBe(5);
+      expectDataBound(duckdb.list_vector_get_child(keys), 80);
     });
     test('a list child holds the list\'s size, across reserve and set_size', () => {
       const list = duckdb.create_vector(duckdb.create_list_type(integerType()), 10);

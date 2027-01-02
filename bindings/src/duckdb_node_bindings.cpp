@@ -5356,7 +5356,7 @@ private:
   // function list_vector_get_child(vector: Vector): Vector
   Napi::Value list_vector_get_child(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto vector_holder_ptr = GetVectorHolderFromExternal(env, info[0]);
+    auto vector_holder_ptr = GetListVectorHolderFromExternal(env, info[0]);
     auto child = duckdb_list_vector_get_child(vector_holder_ptr->vector);
     return CreateExternalForChildVector(env, child, *vector_holder_ptr, ChildVectorKind::List);
   }
@@ -5365,7 +5365,7 @@ private:
   // function list_vector_get_size(vector: Vector): number
   Napi::Value list_vector_get_size(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto vector = GetVectorFromExternal(env, info[0]);
+    auto vector = GetListVectorFromExternal(env, info[0]);
     auto size = duckdb_list_vector_get_size(vector);
     return Napi::Number::New(env, size);
   }
@@ -5374,7 +5374,7 @@ private:
   // function list_vector_set_size(vector: Vector, size: number): void
   Napi::Value list_vector_set_size(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto vector = GetVectorFromExternal(env, info[0]);
+    auto vector = GetListVectorFromExternal(env, info[0]);
     auto size = GetUInt32FromNumber(env, info[1].As<Napi::Number>(), "size");
     auto old_size = duckdb_list_vector_get_size(vector);
     duckdb_list_vector_set_size(vector, size);
@@ -5387,7 +5387,7 @@ private:
   // function list_vector_reserve(vector: Vector, required_capacity: number): void
   Napi::Value list_vector_reserve(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto vector = GetVectorFromExternal(env, info[0]);
+    auto vector = GetListVectorFromExternal(env, info[0]);
     auto required_capacity = GetUInt32FromNumber(env, info[1].As<Napi::Number>(), "required_capacity");
     duckdb_list_vector_reserve(vector, required_capacity);
     return env.Undefined();
@@ -5408,7 +5408,7 @@ private:
   // function array_vector_get_child(vector: Vector): Vector
   Napi::Value array_vector_get_child(const Napi::CallbackInfo& info) {
     auto env = info.Env();
-    auto vector_holder_ptr = GetVectorHolderFromExternal(env, info[0]);
+    auto vector_holder_ptr = GetArrayVectorHolderFromExternal(env, info[0]);
     auto child = duckdb_array_vector_get_child(vector_holder_ptr->vector);
     return CreateExternalForChildVector(env, child, *vector_holder_ptr, ChildVectorKind::Array);
   }
