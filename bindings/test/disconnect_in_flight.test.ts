@@ -54,6 +54,9 @@ suite('disconnect while in flight', () => {
   test('prepare extracted statement completes when disconnected in flight', async () => {
     await expectSurvives('prepare_extracted_statement');
   }, testTimeoutMs);
+  test('execute prepared and execute pending complete when disconnected in flight', async () => {
+    await expectSurvives('execute_prepared_and_pending');
+  }, testTimeoutMs);
   test('closing the database during a deferred disconnect lets the query complete', async () => {
     await expectSurvives('close_during_deferred_disconnect');
   }, testTimeoutMs);

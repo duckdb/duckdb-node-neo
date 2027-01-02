@@ -1,5 +1,7 @@
+import duckdb from '@duckdb/node-bindings';
 import { execFile } from 'node:child_process';
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, suite, test } from 'vitest';
@@ -58,6 +60,20 @@ function expectedResult(how: string, stdout: unknown = ''): object {
   };
 }
 
+async function countRows(file: string): Promise<bigint> {
+  const db = await duckdb.open(file);
+  const connection = await duckdb.connect(db);
+  try {
+    const result = await duckdb.query(connection, 'select count(*) from t');
+    const chunk = await duckdb.fetch_chunk(result);
+    const data = duckdb.vector_get_data(duckdb.data_chunk_get_vector(chunk!, 0), 8);
+    return new DataView(data.buffer, data.byteOffset, 8).getBigInt64(0, true);
+  } finally {
+    duckdb.disconnect_sync(connection);
+    duckdb.close_sync(db);
+  }
+}
+
 const ways = ['call', 'timer', 'uncaught', 'rejection', 'to_string'];
 
 suite('process exit', () => {
@@ -73,6 +89,42 @@ suite('process exit', () => {
         },
       );
     }
+  }
+  for (const how of ['call', 'timer', 'uncaught']) {
+    test.for([1, 4])(
+      `during a query that turns errors into NULL, by ${how}, threads = %i`,
+      { timeout: testTimeoutMs },
+      async (threads) => {
+        expect(await runFixture('during_try', how, threads)).toEqual(expectedResult(how));
+      },
+    );
+  }
+  for (const scenario of ['try_write', 'worker_try_write']) {
+    test.for([
+      ['query', 'range'],
+      ['query', '1'],
+      ['prepared', 'range'],
+      ['prepared_streaming', 'range'],
+      ['pending', 'range'],
+      ['pending_rebound', 'range'],
+      ['prepared_disconnected', 'range'],
+      ['pending_disconnected', 'range'],
+    ] as const)(
+      `${scenario} leaves no partial write, by %s, argument = %s`,
+      { timeout: testTimeoutMs },
+      async ([runner, argument]) => {
+        const dir = mkdtempSync(path.join(tmpdir(), 'duckdb-process-exit-'));
+        const file = path.join(dir, 'try.db');
+        try {
+          expect(await runFixture(scenario, runner, argument, file)).toEqual(
+            expectedResult('call'),
+          );
+          expect(await countRows(file)).toBe(0n);
+        } finally {
+          rmSync(dir, { recursive: true });
+        }
+      },
+    );
   }
   test.for([
     ['scalar', 'bind'],

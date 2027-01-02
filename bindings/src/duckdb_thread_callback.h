@@ -1,6 +1,7 @@
 #pragma once
 
 #include "napi_setup.h"
+#include "connection_interrupter.h"
 #include "duckdb.h"
 #include "externals.h"
 #include "finalizer_scope.h"
@@ -24,7 +25,9 @@
 // Where JS can't run, which is in a finalizer and once the env is gone, the
 // callback reports an error to DuckDB without calling the JS function. Once the
 // process or Worker is exiting, a call from another thread does the same, and so
-// does one that is waiting then (see js_thread_calls.h).
+// does one that is waiting then (see js_thread_calls.h). An error alone doesn't
+// always end a query: TRY(...) turns one into NULL. So these calls also interrupt
+// the connection, if the caller passes one.
 //
 // While the JS thread runs DuckDB work, a call from another thread can't run
 // until that work returns. If the work waits for that call, both wait forever.
@@ -169,14 +172,15 @@ public:
   }
 
   // Called on any thread. Returns once the JS function has run, or has failed to, or
-  // once the process or Worker is exiting.
-  void Invoke(typename Traits::Payload payload) {
+  // once the process or Worker is exiting. In that last case, it interrupts what the
+  // given connection is running; null means don't.
+  void Invoke(typename Traits::Payload payload, DuckDBConnectionInterrupter *interrupter = nullptr) {
     if (!tsfn) {
       return;
     }
     if (!env_state->EnvIsAlive()) {
       // Node has destroyed the thread-safe function (rule 2).
-      Traits::SetError(payload, "JS function can't be called after its environment has stopped");
+      SetExitingError(payload, "JS function can't be called after its environment has stopped", interrupter);
       return;
     }
     if (env_state->OnJSThread()) {
@@ -185,7 +189,7 @@ public:
     }
     const auto call = std::make_shared<Call>(payload, env_state->Calls());
     if (!call->calls->Add(*call)) {
-      Traits::SetError(payload, exiting_error);
+      SetExitingError(payload, exiting_error, interrupter);
       return;
     }
     // The "blocking" part of BlockingCall only waits for queue space, and the
@@ -194,12 +198,13 @@ public:
     auto queued_call = std::make_unique<std::shared_ptr<Call>>(call);
     if (tsfn->BlockingCall(queued_call.get()) != napi_ok) {
       call->calls->Remove(*call);
-      Traits::SetError(payload, "BlockingCall returned not ok");
+      // The queue has no limit, so this means that the env is stopping.
+      SetExitingError(payload, "BlockingCall returned not ok", interrupter);
       return;
     }
     queued_call.release(); // Now owned by the queue.
     if (!call->calls->Wait(*call)) {
-      Traits::SetError(payload, exiting_error);
+      SetExitingError(payload, exiting_error, interrupter);
     } else if (call->error) {
       Traits::SetError(payload, call->error->c_str());
     }
@@ -211,6 +216,14 @@ private:
 
   static constexpr const char *exiting_error =
     "JS function can't be called from another thread while its process or Worker is exiting";
+
+  static void SetExitingError(const typename Traits::Payload &payload, const char *message,
+                              DuckDBConnectionInterrupter *interrupter) {
+    Traits::SetError(payload, message);
+    if (interrupter) {
+      interrupter->Interrupt();
+    }
+  }
 
   // Called on the JS thread.
   void InvokeDirectly(const typename Traits::Payload &payload) {

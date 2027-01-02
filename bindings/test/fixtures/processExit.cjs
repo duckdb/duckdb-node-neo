@@ -18,6 +18,8 @@ const { BIGINT } = duckdb.Type;
 
 const exitCode = 7;
 const exitingError = /JS function can't be called from another thread while its process or Worker is exiting/;
+// Another thread of the same query can notice that it was interrupted first.
+const exitingQueryError = new RegExp(`${exitingError.source}|Interrupted!`);
 const argumentError = /after its callback returned/;
 
 // Ways to end the process from a JS function. All but call and to_string let the
@@ -150,12 +152,78 @@ async function appendToCheckedTable(connection, rows, onCheck) {
   return appender;
 }
 
+// Prepares a statement, and keeps it. Garbage collecting it while its connection
+// runs a query that calls a JS function would hang.
+async function prepareAndKeep(connection, sql) {
+  const prepared = await duckdb.prepare(connection, sql);
+  globalThis.keptPrepared = prepared;
+  return prepared;
+}
+
+// For each way to run a statement, a function that does so. Takes a connection and
+// the statement.
+const statementRunners = {
+  query: (connection, sql) => duckdb.query(connection, sql),
+  prepared: async (connection, sql) =>
+    duckdb.execute_prepared(await prepareAndKeep(connection, sql)),
+  prepared_streaming: async (connection, sql) =>
+    duckdb.execute_prepared_streaming(await prepareAndKeep(connection, sql)),
+  pending: async (connection, sql) =>
+    duckdb.execute_pending(duckdb.pending_prepared(await prepareAndKeep(connection, sql))),
+  // Binds the statement again, on the JS thread.
+  pending_rebound: async (connection, sql) => {
+    const prepared = await prepareAndKeep(connection, sql);
+    await duckdb.query(connection, 'create or replace table t(i bigint)');
+    return duckdb.execute_pending(duckdb.pending_prepared(prepared));
+  },
+  prepared_disconnected: async (connection, sql) => {
+    const executed = duckdb.execute_prepared(await prepareAndKeep(connection, sql));
+    duckdb.disconnect_sync(connection);
+    return executed;
+  },
+  pending_disconnected: async (connection, sql) => {
+    const prepared = await prepareAndKeep(connection, sql);
+    const executed = duckdb.execute_pending(duckdb.pending_prepared(prepared));
+    duckdb.disconnect_sync(connection);
+    return executed;
+  },
+};
+
 const scenarios = {
   // Exits in one of the ways above, after some calls.
   async during_query(family, how, threads) {
     const connection = await connect(threads);
     families[family].register(connection, { main: onCall(20, exits[how]) });
     await duckdb.query(connection, families[family].query);
+  },
+
+  // Exits while TRY turns the error of each stopped call into NULL. Without the
+  // interrupt, the query goes on forever.
+  async during_try(how, threads) {
+    const connection = await connect(threads);
+    families.scalar.register(connection, { main: onCall(20, exits[how]) });
+    await duckdb.query(connection, 'select count(try(js_func(range))) from range(1000000000000)');
+  },
+
+  // Exits while a statement writes what TRY gives to table t of a database file.
+  async try_write(runner, argument, file) {
+    const connection = await connect(4, await duckdb.open(file));
+    // A constant argument makes DuckDB call the function while it plans.
+    const exitingCall = argument === 'range' ? 3 : 1;
+    families.scalar.register(connection, { main: onCall(exitingCall, exits.call) });
+    await duckdb.query(connection, 'create table t(i bigint)');
+    await statementRunners[runner](
+      connection,
+      `insert into t select try(js_func(${argument})) from range(100000)`,
+    );
+  },
+
+  // The same in a Worker.
+  async worker_try_write(...args) {
+    const worker = new Worker(__filename, { workerData: ['try_write', ...args] });
+    worker.on('exit', (code) => {
+      process.exitCode = code;
+    });
   },
 
   // Exits in any one of a function's callbacks.
@@ -294,9 +362,9 @@ const scenarios = {
       },
     });
     const query = duckdb.query(connection, families.scalar.query);
-    await assert.rejects(query, exitingError);
+    await assert.rejects(query, exitingQueryError);
     assert.equal(calls, 1);
-    await assert.rejects(duckdb.query(connection, families.scalar.query), exitingError);
+    await assert.rejects(duckdb.query(connection, families.scalar.query), exitingQueryError);
     await duckdb.query(connection, 'select 42');
     assert.equal(calls, 1);
     print('failed');

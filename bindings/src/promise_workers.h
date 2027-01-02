@@ -309,6 +309,7 @@ protected:
       SetError("Failed to query: connection disconnected");
       return;
     }
+    DuckDBConnectionScope connection_scope(connection_holder_->interrupter);
     result_ptr_ = reinterpret_cast<duckdb_result*>(duckdb_malloc(sizeof(duckdb_result)));
     result_ptr_->internal_data = nullptr;
     result_ptr_->deprecated_columns = nullptr;
@@ -353,6 +354,7 @@ protected:
       SetError("Failed to prepare: connection disconnected");
       return;
     }
+    DuckDBConnectionScope connection_scope(connection_holder_->interrupter);
     if (duckdb_prepare(connection_, query_.c_str(), &prepared_statement_)) {
       if (prepared_statement_) {
         SetError(duckdb_prepare_error(prepared_statement_));
@@ -364,7 +366,7 @@ protected:
   }
 
   Napi::Value Result() override {
-    return CreateExternalForPreparedStatement(Env(), prepared_statement_);
+    return CreateExternalForPreparedStatement(Env(), prepared_statement_, connection_holder_);
   }
 
 private:
@@ -384,7 +386,8 @@ public:
   PreparedStatementWorker(Napi::Env env, Napi::Value preparedStatementValue)
     : PromiseWorker(env),
     preparedStatementValueRef_(MakeValueRef(preparedStatementValue)),
-    counted_holder_ptr_(GetLivePreparedStatementHolderFromExternal(env, preparedStatementValue))
+    counted_holder_ptr_(GetLivePreparedStatementHolderFromExternal(env, preparedStatementValue)),
+    connection_in_flight_(counted_holder_ptr_->connection_holder)
   {
     prepared_statement_ = counted_holder_ptr_->prepared;
     counted_holder_ptr_->in_flight++;
@@ -407,6 +410,10 @@ protected:
     PromiseWorker::OnError(e);
   }
 
+  std::shared_ptr<DuckDBConnectionInterrupter> ConnectionInterrupter() const {
+    return connection_in_flight_.Interrupter();
+  }
+
   duckdb_prepared_statement prepared_statement_;
 
 private:
@@ -421,6 +428,7 @@ private:
   Napi::Reference<Napi::Value> preparedStatementValueRef_;
   // Set while this worker is counted in the holder's in_flight.
   duckdb_prepared_statement_holder *counted_holder_ptr_;
+  const ConnectionInFlight connection_in_flight_;
 
 };
 
@@ -436,6 +444,7 @@ public:
 protected:
 
   void Execute() override {
+    DuckDBConnectionScope connection_scope(ConnectionInterrupter());
     result_ptr_ = reinterpret_cast<duckdb_result*>(duckdb_malloc(sizeof(duckdb_result)));
     result_ptr_->internal_data = nullptr;
     result_ptr_->deprecated_columns = nullptr;
@@ -474,6 +483,7 @@ public:
 protected:
 
   void Execute() override {
+    DuckDBConnectionScope connection_scope(ConnectionInterrupter());
     result_ptr_ = reinterpret_cast<duckdb_result*>(duckdb_malloc(sizeof(duckdb_result)));
     result_ptr_->internal_data = nullptr;
     result_ptr_->deprecated_columns = nullptr;
@@ -554,6 +564,7 @@ protected:
       SetError("Failed to prepare extracted statement: connection disconnected");
       return;
     }
+    DuckDBConnectionScope connection_scope(connection_holder_->interrupter);
     if (duckdb_prepare_extracted_statement(connection_, extracted_statements_, index_, &prepared_statement_)) {
       if (prepared_statement_) {
         SetError(duckdb_prepare_error(prepared_statement_));
@@ -565,7 +576,7 @@ protected:
   }
 
   Napi::Value Result() override {
-    return CreateExternalForPreparedStatement(Env(), prepared_statement_);
+    return CreateExternalForPreparedStatement(Env(), prepared_statement_, connection_holder_);
   }
 
 private:
@@ -585,7 +596,8 @@ public:
     : PromiseWorker(env),
     pending_result_holder_ptr_(GetPendingResultHolderFromExternal(env, pendingResultValue)),
     pending_result_(GetPendingResultFromExternal(env, pendingResultValue)),
-    pendingResultValueRef_(MakeValueRef(pendingResultValue))
+    pendingResultValueRef_(MakeValueRef(pendingResultValue)),
+    connection_in_flight_(pending_result_holder_ptr_->connection_holder)
   {
     // Refuses any other use of the pending result from now on, except destroy.
     pending_result_holder_ptr_->executed = true;
@@ -600,6 +612,7 @@ public:
 protected:
 
   void Execute() override {
+    DuckDBConnectionScope connection_scope(connection_in_flight_.Interrupter());
     result_ptr_ = reinterpret_cast<duckdb_result*>(duckdb_malloc(sizeof(duckdb_result)));
     result_ptr_->internal_data = nullptr;
     result_ptr_->deprecated_columns = nullptr;
@@ -625,6 +638,7 @@ private:
   duckdb_pending_result_holder *pending_result_holder_ptr_;
   duckdb_pending_result pending_result_;
   Napi::Reference<Napi::Value> pendingResultValueRef_;
+  const ConnectionInFlight connection_in_flight_;
   duckdb_result *result_ptr_ = nullptr;
 
 };
