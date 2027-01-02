@@ -4922,8 +4922,11 @@ private:
   Napi::Value get_value_type(const Napi::CallbackInfo& info) {
     auto env = info.Env();
     auto value = GetValueFromExternal(env, info[0]);
-    auto logical_type = duckdb_get_value_type(value);
-    return CreateExternalForLogicalTypeWithoutFinalizer(env, logical_type);
+    // DuckDB's type belongs to the value, so return a copy. The C API can't copy
+    // a type directly, but a LIST type copies its child type both when it is
+    // created and when the child type is read.
+    OwnedLogicalType list_type(duckdb_create_list_type(duckdb_get_value_type(value)));
+    return CreateExternalForLogicalType(env, duckdb_list_type_child_type(list_type.type));
   }
 
   // DUCKDB_C_API duckdb_blob duckdb_get_blob(duckdb_value val);
